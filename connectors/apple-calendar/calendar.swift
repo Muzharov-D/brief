@@ -77,6 +77,12 @@ for e in events {
             let st = statusName(a.participantStatus)
             return st.isEmpty ? name : "\(name) (\(st))"
         }
+        // адреса отдельно: по ним справочник людей узнаёт человека точно, а не по имени
+        let emails = att.compactMap { a -> String? in
+            let u = a.url.absoluteString
+            return u.lowercased().hasPrefix("mailto:") ? String(u.dropFirst(7)) : nil
+        }.filter { $0.contains("@") }
+        if !emails.isEmpty { item["attendee_emails"] = emails }
         if let me = att.first(where: { $0.isCurrentUser }) {
             item["my_status"] = statusName(me.participantStatus)
             if let n = me.name, !n.isEmpty { item["me"] = n }

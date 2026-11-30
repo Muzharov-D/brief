@@ -154,13 +154,23 @@ def api(name, body):
     if name == "state":
         return state()
     if name == "save":
+        pol = brief.get_policy()
+        for k in ("runtime", "fallback_runtime"):
+            if isinstance(body.get(k), dict) and body[k].get("kind") and not pol.model_allowed(body[k]):
+                return {"error": f"Модель «{body[k]['kind']}» запрещена политикой компании. Выберите другую."}
         return {"profile": merge(body)}
     if name == "models":
-        return {"local": local_models(), "codex": codex_status(), "claude": brief.claude_status()}
+        pol = brief.get_policy()
+        return {"local": local_models(), "codex": codex_status(), "claude": brief.claude_status(),
+                "policy": {"allow": (pol.data.get("models") or {}).get("allow"),
+                           "mask": (pol.data.get("models") or {}).get("mask", "never"), "summary": pol.summary()}}
     if name == "model_key":  # ключ к серверу модели компании: в файл с правами 600, в профиль только путь
         return {"key_file": save_secret("llm.key", body.get("key", ""))}
     if name == "model_check":
         rt = body.get("runtime") or brief.load_profile().get("runtime") or {}
+        pol = brief.get_policy()
+        if not pol.model_allowed(rt):
+            return {"ok": False, "detail": "эта модель запрещена политикой компании: выберите другую"}
         if rt.get("kind") == "claude":
             st = brief.claude_status()
             if not st.get("found"):

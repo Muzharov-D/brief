@@ -62,7 +62,12 @@ func describe(_ r: EKReminder, today: Date) -> [String: Any] {
         if days > 0 { item["overdue_days"] = days }
     }
     if let notes = r.notes, !notes.isEmpty {
-        item["notes"] = notes.split(separator: "\n").filter { !$0.hasPrefix(KEY_PREFIX) }.joined(separator: "\n")
+        // key отдаём отдельно: по нему реестр обязательств узнаёт свою задачу, даже если заголовок поправили
+        if let k = notes.split(separator: "\n").first(where: { $0.hasPrefix(KEY_PREFIX) }) {
+            item["key"] = String(k.dropFirst(KEY_PREFIX.count)).trimmingCharacters(in: .whitespaces)
+        }
+        let rest = notes.split(separator: "\n").filter { !$0.hasPrefix(KEY_PREFIX) }.joined(separator: "\n")
+        if !rest.isEmpty { item["notes"] = rest }
     }
     if r.priority > 0 { item["priority"] = r.priority <= 4 ? "высокий" : (r.priority == 5 ? "средний" : "низкий") }
     return item

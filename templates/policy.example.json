@@ -1,0 +1,33 @@
+{
+  "organization": "Название компании",
+  "sources": {
+    "allow": ["mail", "calendar", "tasks", "calls", "voice", "tg", "bitrix24"],
+    "deny": []
+  },
+  "data": {
+    "hide": ["строго конфиденциально", "коммерческая тайна", "@hr\\.example\\.ru"]
+  },
+  "actions": {
+    "tasks add": "auto",
+    "tasks complete": "confirm",
+    "tasks retime": "auto",
+    "draft": "confirm",
+    "default": "confirm"
+  },
+  "notify": {
+    "telegram": true,
+    "computer": true,
+    "miniapp": false
+  },
+  "models": {
+    "allow": ["claude", "openai", "ollama", "local"],
+    "internal": ["https://llm.example.ru/"],
+    "mask": "external"
+  },
+  "mask": {
+    "names": true,
+    "contacts": true,
+    "numbers": true,
+    "words": ["Проект Север", "ООО Ромашка"]
+  }
+}

@@ -4,6 +4,8 @@
 Команды (все печатают понятный текст или JSON):
   brief setup                           мастер настройки в браузере (по шагам или экран «Доступы»)
   brief run <возможность> <аргументы>   вызвать коннектор: mail, draft, calendar, tasks, tg, voice, calls
+                                        и встроенные: people (справочник людей), commitments (реестр обязательств),
+                                        approvals list|confirm N|reject N (действия, ждущие согласия владельца)
   brief agent <агент> [force] [dry]     запустить агента сейчас (force: даже если нового нет;
                                         dry: пробно, ничего не отправляет и не меняет, отчёт в ~/.brief/state/dry)
   brief agents                          какие агенты есть, когда работают, включены ли
@@ -16,6 +18,11 @@
   brief access                          Mac: вызвать запросы macOS на доступ для работы в фоне (нажать «Разрешить»)
   brief alert [текст]                   показать уведомление на компьютере (так Огонёк сообщает, если Telegram недоступен)
   brief app setup|sync|install|status   мини-приложение в вашем боте: день с этого компьютера в зашифрованном виде
+  brief policy                          политика компании и описание для службы безопасности (Отчёты/Для ИБ.md)
+  brief revoke <источник>               отозвать доступ: отключить, убрать его данные в архив, не использовать его обязательства
+  brief report [дней=7]                 метрики пилота: встречи, протоколы, обязательства, политика (Отчёты/метрики-ДАТА.md)
+  brief support                         архив для поддержки в Загрузки, без писем, сообщений и протоколов
+  brief uninstall [да]                  удалить программу (расписание, окружение, помощники в Корзину); данные остаются
 Где что лежит:
   ядро и стандартные агенты: эта папка (git), обновляется командой brief update
   настройки, ключи, журнал аудита: ~/.brief (BRIEF_HOME), наружу не уходят
@@ -73,10 +80,46 @@ def save_profile(p):
 
 
 def workspace(p=None):
+    """Папка, с которой работает модель. При обезличивании это копия с метками вместо имён и адресов."""
+    if os.environ.get("BRIEF_MASK"):
+        return Path(os.environ["BRIEF_MASK"]) / "Brief"
+    return base_workspace(p)
+
+
+def base_workspace(p=None):
+    """Настоящая папка владельца (в пробном прогоне её копия): в ней справочник людей, реестр и итоговые файлы."""
     if os.environ.get("BRIEF_DRY"):  # пробный прогон: агент работает в копии папки, настоящая не меняется
         return Path(os.environ["BRIEF_DRY"]) / "Brief"
     p = load_profile() if p is None else p
     return Path(os.path.expanduser(p.get("workspace") or "~/Brief"))
+
+
+_POLICY = None
+
+
+def get_policy():
+    global _POLICY
+    if _POLICY is None:
+        sys.path.insert(0, str(CORE))
+        import policy  # noqa: E402
+        _POLICY = policy.Policy(HOME)
+    return _POLICY
+
+
+_MASKER = None
+
+
+def get_masker(p=None):
+    """Таблица меток обезличивания: одна на процесс, сохраняется после каждого использования."""
+    global _MASKER
+    if _MASKER is None:
+        sys.path.insert(0, str(CORE))
+        import mask  # noqa: E402
+        import people  # noqa: E402
+        p = load_profile() if p is None else p
+        book = people.Book(base_workspace(p), p.get("name", "")) if get_policy().mask_cfg()["names"] else None
+        _MASKER = mask.Masker(DATA / "mask.json", book, get_policy().mask_cfg())
+    return _MASKER
 
 
 def venv_python(windowless=False):
@@ -199,7 +242,7 @@ def connector_env(p):
     env = dict(os.environ)
     env.update({
         "BRIEF_HOME": str(HOME),
-        "BRIEF_WORKSPACE": str(workspace(p)),
+        "BRIEF_WORKSPACE": str(base_workspace(p)),
         "BRIEF_TG_DATA": str(p.get("telegram_data") or (DATA / "telegram")),
         "BRIEF_TG_PY": str(ROOT / "connectors/telegram/tg.py"),
         "PYTHONIOENCODING": "utf-8",
@@ -214,6 +257,17 @@ def tg_reading(p):
     return "telegram" in bound("tg", p) and (data / "briefing.session").exists() and (data / "access.json").exists()
 
 
+POLICY_NOTE = ("\n\n## Правила компании\n"
+               "Ответ команды `run` с полем `запрещено_политикой`: это действие или источник запрещены компанией. Не повторяй, "
+               "не ищи обход, в сообщении владельцу одной строкой: что не сделано и что запрещено политикой. "
+               "Поле `ждёт_подтверждения`: действие не выполнено и ждёт согласия владельца; в сообщение ему добавь строку из "
+               "`как_подтвердить` дословно, сам не подтверждай. Поле `скрыто_политикой`: часть писем или сообщений скрыта по "
+               "правилам компании; о скрытом не догадывайся и не упоминай его содержание.\n")
+MASK_NOTE = ("\nИмена, адреса, телефоны и номера в данных заменены метками вида [Ч3], [почта2], [тел1], [номер1]. "
+             "Метка всегда означает одно и то же. Пиши метки как есть, не расшифровывай: владелец получит настоящие имена. "
+             "Вместо метки подставится имя в именительном падеже, поэтому строй фразу так, чтобы метка стояла в нём: "
+             "«[Ч3]: прислать смету», «ждём от: [Ч3]», «встреча, участник [Ч3]», а не «у [Ч3]» или «с [Ч3]». "
+             "Не добавляй к метке своё имя или обращение («Паши [Ч3]»): метка уже и есть имя.\n")
 TG_OFF_NOTE = ("\n\nЧтение чатов Telegram у владельца не подключено: команды `run tg inbox`, `sent`, `saved`, `find`, "
                "`links`, `channels` ничего не вернут, не вызывай их. Раздел Telegram пропусти и напиши одной строкой "
                "«Telegram: чтение чатов не подключено». Сообщение владельцу через `run tg notify` работает как обычно.\n")
@@ -270,14 +324,10 @@ def cmd_run(args, capture=False, timeout=None):
     if cap == "date":
         out = datetime.now().astimezone().strftime("%A %d.%m.%Y %H:%M %Z")
         return (0, out) if capture else print(out)
-    try:
-        cids = bound(cap, p)
-        if len(cids) > 1:
-            code, out, err = run_many(cap, cids, rest, p, timeout)
-        else:
-            code, out, err = run_one(cap, None, rest, p, timeout)
-    except LookupError as e:
-        code, out, err = 1, json.dumps({"error": str(e)}, ensure_ascii=False), ""
+    if cap in BUILTIN:
+        code, out, err = run_builtin(cap, rest, p, timeout)
+    else:
+        code, out, err = run_connector(cap, rest, p, timeout)
     if capture:
         return code, out if out.strip() else (err.strip()[-2000:] or "")
     out = spill(cap, out)
@@ -285,6 +335,59 @@ def cmd_run(args, capture=False, timeout=None):
     if err.strip() and code:
         sys.stderr.write(err)
     sys.exit(code)
+
+
+def run_connector(cap, rest, p, timeout):
+    try:
+        cids = bound(cap, p)
+        if len(cids) > 1:
+            return run_many(cap, cids, rest, p, timeout)
+        return run_one(cap, None, rest, p, timeout)
+    except LookupError as e:
+        return 1, json.dumps({"error": str(e)}, ensure_ascii=False), ""
+
+
+BUILTIN = {"people": "справочник людей", "commitments": "реестр обязательств", "approvals": "подтверждения владельца"}
+
+
+def run_builtin(cap, rest, p, timeout):
+    """Возможности самого Огонька, а не коннектора: справочник людей и реестр обязательств.
+    Данные в рабочей папке (в пробном прогоне это её копия), в журнал пишется то же, что у коннекторов."""
+    sys.path.insert(0, str(CORE))
+    import people  # noqa: E402
+    import commitments  # noqa: E402
+    t0 = time.time()
+    ws = base_workspace(p)
+    if os.environ.get("BRIEF_MASK"):
+        rest = unmask_args(rest, p)
+    try:
+        ws.mkdir(parents=True, exist_ok=True)
+        if cap == "approvals":
+            import governance  # noqa: E402
+            code, out = governance.approvals(sys.modules[__name__], rest, p)
+        elif cap == "people":
+            code, out = people.command(rest, ws, p.get("name", ""))
+        else:
+            def tasks(args):  # статусы задач для сверки: тот же путь, что у агента, с журналом
+                code, out, _ = run_connector("tasks", args, p, timeout)
+                return code, out
+            via = None
+            if rest[:1] == ["add"] and os.environ.get("BRIEF_AGENT") and os.environ.get("BRIEF_RUN_T0"):
+                import governance  # noqa: E402
+                via = governance.connectors_used(sys.modules[__name__], os.environ["BRIEF_AGENT"],
+                                                 float(os.environ["BRIEF_RUN_T0"]))
+            code, out = commitments.command(rest, ws, p.get("name", ""), tasks, via)
+    except Exception as e:  # сбой в данных справочника не должен ронять агента целиком
+        code, out = 1, json.dumps({"error": f"{cap}: {type(e).__name__}: {e}"}, ensure_ascii=False)
+    if os.environ.get("BRIEF_MASK"):
+        global _MASKER
+        _MASKER = None  # справочник мог пополниться: новые имена тоже должны закрываться
+        m = get_masker(p)
+        out = m.mask(out)
+        m.save()
+    audit("run", cap=cap, connector="ядро", args=[a if len(a) < 80 else a[:77] + "…" for a in rest[:6]],
+          code=code, bytes=len(out), ms=int((time.time() - t0) * 1000))
+    return code, out, ""
 
 
 SPILL = 25000  # длиннее Claude Code агенту не показывает, а прячет в свой файл вне рабочей папки
@@ -309,26 +412,104 @@ def spill(cap, out, limit=SPILL):
                        "начало": out[:1500]}, ensure_ascii=False, indent=1)
 
 
+def refuse(cap, cid, rest, why, text):
+    audit("отказ", cap=cap, connector=cid, args=[a if len(a) < 80 else a[:77] + "…" for a in rest[:3]], why=why)
+    return 1, json.dumps({"error": text, "запрещено_политикой": why.startswith("политика")}, ensure_ascii=False), ""
+
+
 def run_one(cap, cid, rest, p, timeout):
     cid, spec, argv = resolve(cap, p, cid)
+    pol = get_policy()
+    if not pol.source_allowed(cap, cid):
+        return refuse(cap, cid, rest, "политика: источник запрещён",
+                      f"«{spec.get('title', cid)}» запрещено политикой компании: этот источник не используется")
     if os.environ.get("BRIEF_AGENT") and rest and rest[0] in spec.get("setup_only", []):
         audit("отказ", cap=cap, args=rest[:3], why="команда настройки")
         return 1, json.dumps({"error": f"«{cap} {rest[0]}» делает только человек при настройке"}, ensure_ascii=False), ""
-    if os.environ.get("BRIEF_DRY") and writes(spec, cap, rest):
+    is_write, sub = writes(spec, cap, rest), (rest[0] if rest else "")
+    mode = "auto"
+    if is_write:
+        mode = pol.action(cap, sub)
+        if cap == "tg" and sub == "notify":  # сообщение самому владельцу: подтверждать нечего, решает только канал
+            mode = "auto" if pol.notify_allowed("telegram") and mode != "deny" else "deny"
+        if mode == "deny":
+            return refuse(cap, cid, rest, "политика: действие запрещено",
+                          f"«{cap} {sub}» запрещено политикой компании: не выполняй и не обходи, одной строкой сообщи владельцу")
+    if os.environ.get("BRIEF_MASK") and is_write:
+        rest = unmask_args(rest, p)  # во внешний мир (задачи, черновики, бот) уходят настоящие имена
+    if os.environ.get("BRIEF_DRY") and is_write:
         return dry_record(cap, cid, rest, p)
+    if is_write and mode == "confirm" and os.environ.get("BRIEF_AGENT") and not os.environ.get("BRIEF_APPROVED"):
+        sys.path.insert(0, str(CORE))
+        import governance  # noqa: E402
+        return governance.queue(sys.modules[__name__], cap, cid, sub, rest, p)
     t0 = time.time()
+    here = workspace(p)
     try:
         r = subprocess.run(argv + rest, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           env=connector_env(p), cwd=str(workspace(p)) if workspace(p).exists() else None,
+                           env=connector_env(p), cwd=str(here) if here.exists() else None,
                            timeout=timeout)
         code, out, err = r.returncode, r.stdout, r.stderr
     except subprocess.TimeoutExpired:
         code, out, err = 124, json.dumps({"error": f"{cap}: не ответил за {timeout} с"}, ensure_ascii=False), ""
+    hidden = 0
+    if not is_write:
+        out, hidden = pol.filter(out)
+        if cap == "voice" and os.environ.get("BRIEF_AGENT"):
+            remember_memos(out)
+    masked = 0
+    if os.environ.get("BRIEF_MASK"):
+        m = get_masker(p)
+        before = m.count
+        out = m.mask(out)
+        masked = m.count - before
+        m.save()
     audit("run", cap=cap, connector=cid, args=[a if len(a) < 80 else a[:77] + "…" for a in rest[:6]],
-          code=code, bytes=len(out), ms=int((time.time() - t0) * 1000))
+          code=code, bytes=len(out), ms=int((time.time() - t0) * 1000),
+          **({"hidden": hidden} if hidden else {}), **({"masked": masked} if masked else {}))
     if code == 0 and cap == "tg" and rest[:1] == ["notify"] and len(rest) > 1:
         feed_save(rest[1])
     return code, out, err
+
+
+def unmask_args(rest, p):
+    """Аргументы записи из копии с метками: файл читаем, метки меняем на настоящие значения и кладём рядом
+    с настоящей папкой (.tmp), строку меняем на месте."""
+    m = get_masker(p)
+    out = []
+    for a in rest:
+        f = Path(a).expanduser()
+        f = f if f.is_absolute() else workspace(p) / f
+        if f.is_file():
+            dst = base_workspace(p) / ".tmp" / f"real-{os.getpid()}-{f.name}"
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(m.unmask(f.read_text(encoding="utf-8", errors="replace")), encoding="utf-8")
+            out.append(str(dst))
+        else:
+            out.append(m.unmask(a))
+    return out
+
+
+def remember_memos(out):
+    """Что владелец сам прислал боту за последние часы: по этому проверяется его «подтверди N»,
+    чтобы агент не мог подтвердить действие сам за владельца."""
+    try:
+        memos = json.loads(out).get("memos") or []
+    except (ValueError, AttributeError):
+        return
+    f = STATE / "voice-recent.json"
+    try:
+        old = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = []
+    cutoff = time.time() - 6 * 3600
+    rows = [x for x in old if x.get("t", 0) > cutoff]
+    rows += [{"t": time.time(), "text": str(m.get("text") or "")[:500], "key": m.get("key", ""),
+              **({"forwarded": True} if "переслано" in str(m.get("source", "")) else {})}
+             for m in memos if isinstance(m, dict)]
+    STATE.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(rows[-200:], ensure_ascii=False), encoding="utf-8")
+    f.chmod(0o600)
 
 
 FEED = HOME / "state" / "лента"
@@ -532,7 +713,11 @@ def render(md, p):
     body = body.replace("{ИМЯ}", p.get("name") or "владелец компьютера").replace("{ПАПКА}", str(workspace(p)))
     body = body.replace("{ПОМОЩНИК}", p.get("assistant_name") or "Огонёк")
     if "telegram" in bound("tg", p) and not tg_reading(p):
-        body += TG_OFF_NOTE  # чтение чатов по желанию: агент честно пишет, что его нет, а не падает
+        body += TG_OFF_NOTE
+    if get_policy().active:
+        body += POLICY_NOTE
+    if os.environ.get("BRIEF_MASK"):
+        body += MASK_NOTE  # чтение чатов по желанию: агент честно пишет, что его нет, а не падает
     if p.get("gender") == "f":
         pairs = json.loads((ROOT / "templates/род-ж.json").read_text(encoding="utf-8")) \
             if (ROOT / "templates/род-ж.json").exists() else []
@@ -561,6 +746,11 @@ def notify(text, p, kind="сбой", local=False):
 
 def local_alert(text, p=None):
     """Уведомление в углу экрана этого компьютера, мимо Telegram. Никогда не падает: это последний канал."""
+    try:
+        if not get_policy().notify_allowed("computer"):
+            return
+    except Exception:  # noqa: BLE001: политика не читается, а уведомить всё равно надо
+        pass
     title = ((p or {}).get("assistant_name") or "Огонёк") if isinstance(p, dict) else "Огонёк"
     text = re.sub(r"<[^>]+>", "", text or "").strip()
     short = text if len(text) <= 240 else text[:237] + "…"
@@ -709,7 +899,16 @@ def cmd_agent(args):
                 dry_report(name, s, 1, "Этот агент сейчас уже работает. Попробуйте через несколько минут.", snap)
             return
     os.environ["BRIEF_AGENT"] = name
+    sys.path.insert(0, str(CORE))
+    import governance  # noqa: E402
+    me = sys.modules[__name__]
     try:
+        if not dry:
+            for e in governance.policy_sync(me, p):  # компания убрала источник: отозвать до того, как агент его прочтёт
+                notify(f"{p.get('assistant_name') or 'Огонёк'}: доступ к «{e['target']}» отозван политикой компании. "
+                       f"Файлов убрано в архив: {e['files']}, обязательств больше не используется: {len(e['commitments'])}.",
+                       p, kind="сбой", local=True)
+            p = load_profile()
         if "tg-read" in s["needs"].split() and not tg_reading(p):  # агенту нечего делать без чтения чатов
             say("пропуск: чтение чатов Telegram не подключено")
             if dry:
@@ -731,11 +930,26 @@ def cmd_agent(args):
                 return
             if why:
                 say(why)
-        prompt = render(files[name], p)
         chain = [s["runtime"]]
         fb = p.get("fallback_runtime")
         if fb and fb.get("kind") and runtime_name(fb) != runtime_name(s["runtime"]):
             chain.append(fb)  # запасная модель: только если владелец сам выбрал её в настройке
+        pol = get_policy()
+        banned = [rt for rt in chain if not pol.model_allowed(rt)]
+        chain = [rt for rt in chain if pol.model_allowed(rt)]
+        if banned:
+            say("политика: модель запрещена: " + ", ".join(runtime_name(rt) for rt in banned))
+            audit("отказ", why="политика: модель запрещена", runtime=",".join(runtime_name(rt) for rt in banned))
+        if not chain:
+            text = (f"{p.get('assistant_name') or 'Огонёк'}: «{s['title']}» не запущен: выбранная модель запрещена политикой "
+                    "компании. Выберите разрешённую модель в настройках Огонька.")
+            if dry:
+                dry_report(name, s, 1, text, snap)
+            elif failures(name, ["policy"]):
+                notify(text, p)
+            return
+        t_run = time.time()
+        os.environ["BRIEF_RUN_T0"] = str(t_run)
         frequent = runs_soon(s["schedule"], 60)  # следующий запуск по расписанию скоро: он и будет повтором
         waits = [0] if force or frequent else [0, *RETRY_WAITS]
         who = p.get("assistant_name") or "Огонёк"
@@ -751,9 +965,12 @@ def cmd_agent(args):
                 if runtime_name(rt) in dead:
                     continue
                 t0 = time.time()
-                say(f"старт, модель: {rt.get('kind')} {rt.get('model', '')}".rstrip())
-                audit("start", runtime=rt.get("kind"), model=rt.get("model", ""), **({"dry": True} if dry else {}))
-                code, answer = run_model(rt, prompt, ws, log, p, say)
+                masked = pol.mask_needed(rt)
+                say(f"старт, модель: {rt.get('kind')} {rt.get('model', '')}".rstrip() + (", с обезличиванием" if masked else ""))
+                audit("start", runtime=rt.get("kind"), model=rt.get("model", ""), **({"dry": True} if dry else {}),
+                      **({"mask": True} if masked else {}))
+                code, answer = run_masked(name, rt, files[name], p, log, say) if masked else \
+                    run_model(rt, render(files[name], p), ws, log, p, say)
                 if code == 0:
                     used = rt
                     break
@@ -770,6 +987,8 @@ def cmd_agent(args):
             if code == 0 or len(dead) == len(chain):
                 break
         (logdir / "последний.md").write_text(answer or "", encoding="utf-8")
+        if not dry:
+            governance.provenance(me, name, t_run, ws)  # какие файлы из каких источников: для отзыва доступа
         if dry:
             say("пробный прогон " + ("готов" if code == 0 else f"с ошибкой: {answer[-500:] if answer else code}"))
             audit("finish", ok=code == 0, dry=True)
@@ -790,6 +1009,7 @@ def cmd_agent(args):
                 notify(f"{who}: «{s['title']}» не отработал: {text}."
                        + (" Попробую на следующем запуске." if frequent else ""), p)
     finally:
+        os.environ.pop("BRIEF_RUN_T0", None)
         if dry:  # упал до отчёта: копию личных файлов всё равно убираем
             shutil.rmtree(Path(os.environ["BRIEF_DRY"]) / "Brief", ignore_errors=True)
         try:
@@ -800,6 +1020,38 @@ def cmd_agent(args):
 
 # повтор через 20 минут и ещё через 40 (BRIEF_RETRY_WAITS только для тестов)
 RETRY_WAITS = tuple(int(x) for x in os.environ.get("BRIEF_RETRY_WAITS", "1200,2400").split(",") if x)
+
+
+def run_masked(name, rt, md, p, log, say):
+    """Запуск модели на копии рабочей папки, где имена, адреса, телефоны и номера заменены метками.
+    Команды brief run в этом запуске отдают ответы тоже с метками, а записи (задачи, черновики, бот) получают
+    настоящие значения. Что модель записала в копии, переносится в настоящую папку с настоящими значениями."""
+    sys.path.insert(0, str(CORE))
+    import mask  # noqa: E402
+    real = base_workspace(p)
+    mdir = STATE / "masked" / name
+    shutil.rmtree(mdir, ignore_errors=True)
+    mdir.mkdir(parents=True, mode=0o700)
+    global _MASKER
+    _MASKER = None
+    m = get_masker(p)
+    snap = mask.mirror(real, mdir / "Brief", m)
+    m.save()
+    os.environ["BRIEF_MASK"] = str(mdir)
+    try:
+        prompt = m.mask(render(md, p))
+        m.save()
+        code, answer = run_model(rt, prompt, mdir / "Brief", log, p, say)
+    finally:
+        os.environ.pop("BRIEF_MASK", None)
+        _MASKER = None
+        m = get_masker(p)
+        moved = mask.write_back(mdir / "Brief", real, m, snap)
+        shutil.rmtree(mdir, ignore_errors=True)
+    if moved:
+        say("из копии с метками перенесено файлов: " + str(len(moved)))
+    audit("обезличено", files=len(snap), back=len(moved))
+    return code, m.unmask(answer or "")
 
 
 def run_model(rt, prompt, ws, log, p, say):
@@ -1051,7 +1303,8 @@ def run_codex(prompt, ws, log):
     q = lambda v: json.dumps(str(v), ensure_ascii=False)  # noqa: E731  строка TOML
     mcp_env = "{" + ", ".join(f"{k}={q(v)}" for k, v in (("BRIEF_HOME", HOME), ("PATH", os.environ.get("PATH", "")),
                                                             ("LANG", "ru_RU.UTF-8"))
-                                     + ((("BRIEF_DRY", os.environ["BRIEF_DRY"]),) if os.environ.get("BRIEF_DRY") else ())) + "}"
+                                     + tuple((k, os.environ[k]) for k in ("BRIEF_DRY", "BRIEF_MASK", "BRIEF_RUN_T0")
+                                             if os.environ.get(k))) + "}"
     cmd = [codex, "exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules",
            "-s", "workspace-write", *[x for o in CODEX_OFF for x in ("--disable", o)],
            "-c", 'web_search="disabled"', "-c", 'approval_policy="never"', "-c", 'model_reasoning_effort="medium"',
@@ -1211,6 +1464,22 @@ def cmd_doctor(_args):
             continue
         rows.append((spec.get("title", cid), code == 0 and not err, str(err or "")[:120], spec.get("setup", "")[:160]))
     rows += access_rows(p)
+    pol = get_policy()
+    disk = gov().disk_encryption()
+    if disk != "не проверено":
+        rows.append(("Шифрование диска", "включён" in disk, disk if "включён" in disk else "",
+                     disk if "включён" not in disk else ""))
+    if pol.active:
+        rows.append(("Политика компании", not pol.error, pol.summary(), "сообщите администратору: файл политики испорчен"))
+        for rt in [p.get("runtime") or {"kind": "codex"}] + ([p["fallback_runtime"]] if (p.get("fallback_runtime") or {}).get("kind") else []):
+            if not pol.model_allowed(rt):
+                rows.append((f"Модель {runtime_name(rt)}", False, "запрещена политикой", "выберите разрешённую модель"))
+            elif pol.mask_needed(rt):
+                rows.append((f"Модель {runtime_name(rt)}", "off", "данные уходят с метками вместо имён и адресов", ""))
+        for cap, cid in bound_pairs(p):
+            if not pol.source_allowed(cap, cid):
+                rows.append((connectors().get(cid, {}).get("title", cid), False, "запрещён политикой: не используется",
+                             f"brief revoke {cid}"))
     for name, ok, detail, fix in rows:  # ok == "off": выключено по выбору владельца, не ошибка
         print(f"{'выкл' if ok == 'off' else 'ок ' if ok else 'НЕТ'}  {name}{('  ' + detail) if detail else ''}")
         if ok == "off" and fix:
@@ -1355,7 +1624,33 @@ def cmd_update(_args):
     after_update()
 
 
+def deps_sync():
+    """Библиотеки по закреплённому списку (requirements-*.txt): обновление ядра без них оставило бы старые
+    или сломанные версии (так 25.11 голосовые перестали расшифровываться). Ставим, только если список изменился."""
+    import hashlib
+    req = ROOT / f"requirements-{'windows' if PLATFORM == 'windows' else 'mac'}.txt"
+    py = venv_python()
+    if not req.exists() or not (HOME / "venv").exists():  # без своего окружения в системный Python не ставим
+        return
+    mark = STATE / "requirements.sha"
+    h = hashlib.sha256(req.read_bytes()).hexdigest()
+    if mark.exists() and mark.read_text().strip() == h:
+        return
+    uv = shutil.which("uv") or str(Path.home() / ".local/bin" / ("uv.exe" if PLATFORM == "windows" else "uv"))
+    if not Path(uv).exists():
+        print("Библиотеки не обновлены: нет uv. Запустите установщик ещё раз.")
+        return
+    r = subprocess.run([uv, "pip", "install", "-q", "--python", py, "-r", str(req)], capture_output=True, text=True)
+    if r.returncode:
+        print("Библиотеки не обновились: " + (r.stderr or r.stdout).strip()[-300:])
+        return
+    STATE.mkdir(parents=True, exist_ok=True)
+    mark.write_text(h)
+    print("Библиотеки обновлены по списку " + req.name)
+
+
 def after_update():
+    deps_sync()
     if PLATFORM == "windows":
         if schedule_owner() is not None and schedule_mine():
             cmd_schedule(["install"])  # путь к Python или к коду мог измениться: переставляем своё задание
@@ -1491,12 +1786,108 @@ def access_rows(p):
 def cmd_app(args):
     sys.path.insert(0, str(CORE))
     import box  # noqa: E402
+    if (args[:1] and args[0] in ("setup", "sync", "install")) and not get_policy().notify_allowed("miniapp"):
+        audit("отказ", cap="app", args=args[:1], why="политика: мини-приложение выключено")
+        sys.exit("Мини-приложение выключено политикой компании: данные дня в Telegram не отправляются.")
     box.main(args)
+
+
+def cmd_uninstall(args):
+    """brief uninstall [да]: убрать программу Огонька с компьютера. Данные владельца (рабочая папка, журнал,
+    настройки, справочник людей) не трогаем: говорим, где они лежат, удаляет их человек сам."""
+    p = load_profile()
+    main = HOME.resolve() == (Path.home() / ".brief").resolve()  # тест или вторая установка систему не трогают
+    parts = [HOME / "venv", HOME / "helpers", HOME / "bin"]
+    if PLATFORM == "mac" and main:
+        parts.append(Path.home() / "Applications" / "Огонёк.app")
+    if args[:1] != ["да"]:
+        print("Будет сделано:")
+        print("  выключено расписание агентов и обновление мини-приложения;")
+        for x in parts:
+            if x.exists():
+                print(f"  в Корзину: {x}")
+        print("Останутся (это ваши данные, удалите сами, если нужно):")
+        print(f"  рабочая папка {base_workspace(p)}; настройки, журнал и ключи {HOME}; программа {ROOT}")
+        print("Чтобы удалить: brief uninstall да")
+        return
+    os.environ.setdefault("BRIEF_ACTOR", "человек")
+    done = []
+    if schedule_owner() is not None and schedule_mine():
+        try:
+            cmd_schedule(["remove"])
+            done.append("расписание выключено")
+        except SystemExit:
+            pass
+    if PLATFORM == "mac" and main:
+        sys.path.insert(0, str(CORE))
+        import box  # noqa: E402
+        box.install(remove=True)
+        done.append("обновление мини-приложения выключено")
+    trash = Path.home() / (".Trash" if PLATFORM == "mac" else "Огонёк-удалено")
+    trash.mkdir(parents=True, exist_ok=True)
+    for x in parts:
+        if x.exists():
+            dst = trash / f"{x.name}-огонёк-{datetime.now():%H%M%S}"
+            shutil.move(str(x), str(dst))
+            done.append(f"в Корзине: {x.name}")
+    audit("удаление", parts=done)
+    print("Огонёк удалён: " + "; ".join(done) + ".")
+    print(f"Ваши данные остались: {base_workspace(p)}, {HOME}. Код программы: {ROOT}, папку можно удалить.")
+
+
+def gov():
+    sys.path.insert(0, str(CORE))
+    import governance  # noqa: E402
+    return governance
+
+
+def cmd_revoke(args):
+    """brief revoke <источник>: отозвать доступ к источнику (коннектор или возможность) и убрать его данные."""
+    if not args:
+        sys.exit("brief revoke <источник>: например brief revoke telegram или brief revoke mail")
+    os.environ.setdefault("BRIEF_ACTOR", "человек")
+    e = gov().revoke(sys.modules[__name__], args[0], load_profile())
+    if e.get("error"):
+        sys.exit(e["error"])
+    print(f"Доступ к «{args[0]}» отозван. Отключено: {', '.join(e['unbound']) or 'не было подключено'}.")
+    print(f"Файлов убрано из рабочей папки: {e['files']}" + (f" (архив: {e['archive']})" if e["archive"] else ""))
+    print(f"Обязательств больше не используется: {len(e['commitments'])}; признаков людей стёрто: {e['people_ids']}.")
+
+
+def cmd_report(args):
+    """brief report [дней]: метрики пилота в Отчёты/метрики-ДАТА.md."""
+    days = int(args[0]) if args and args[0].isdigit() else 7
+    m = gov().report(sys.modules[__name__], days, load_profile())
+    print(json.dumps(m, ensure_ascii=False, indent=1))
+
+
+def cmd_policy(_args):
+    """brief policy: действующая политика компании и описание для службы безопасности в Отчёты/Для ИБ.md."""
+    pol = get_policy()
+    print(pol.summary())
+    f = gov().write_security(sys.modules[__name__], load_profile())
+    print(f"Описание для службы безопасности: {f}")
+
+
+def cmd_support(_args):
+    """brief support: архив для поддержки в Загрузки, без писем, сообщений и протоколов."""
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            cmd_doctor([])
+        except SystemExit:
+            pass
+    f = gov().support(sys.modules[__name__], load_profile(), buf.getvalue())
+    print(f"Архив для поддержки: {f}")
+    print("В нём проверка, настройки без ключей, политика и журнал действий без содержимого писем и сообщений.")
 
 
 COMMANDS = {"app": cmd_app, "setup": cmd_setup, "run": cmd_run, "agent": cmd_agent, "agents": cmd_agents, "connectors": cmd_connectors,
             "profile": cmd_profile, "audit": cmd_audit, "doctor": cmd_doctor, "schedule": cmd_schedule, "tick": cmd_tick,
-            "update": cmd_update, "access": cmd_access, "alert": cmd_alert}
+            "update": cmd_update, "access": cmd_access, "alert": cmd_alert, "revoke": cmd_revoke, "report": cmd_report,
+            "policy": cmd_policy, "support": cmd_support, "uninstall": cmd_uninstall}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:

@@ -73,7 +73,7 @@ $Py = Join-Path $Venv "Scripts\python.exe"
 $Pyw = Join-Path $Venv "Scripts\pythonw.exe"
 if (-not (Test-Path $Py)) { & $uv venv -q --python 3.12 $Venv; if ($LASTEXITCODE) { Fail "не создалось окружение Python" } }
 if (-not (Test-Path $Pyw)) { $Pyw = $Py }  # без pythonw ярлыки откроют ещё и чёрное окно, но работать будут
-& $uv pip install -q --python $Py telethon qrcode faster-whisper pywin32 soundcard "numpy<2"
+& $uv pip install -q --python $Py -r (Join-Path $Root "requirements-windows.txt")
 if ($LASTEXITCODE) { Fail "не поставились библиотеки" }
 
 Step "2/4 Модель распознавания речи (около 0,5 ГБ, работает без интернета)"

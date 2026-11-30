@@ -191,7 +191,13 @@ def calendar(ahead, back=0):
                     attendees = []
                     for i in range(1, a.Recipients.Count + 1):
                         r = a.Recipients.Item(i)
-                        attendees.append({"name": r.Name, "response": RESPONSE.get(r.MeetingResponseStatus, "")})
+                        addr = ""
+                        try:  # адрес нужен справочнику людей: по нему человек узнаётся точно, а не по имени
+                            addr = r.PropertyAccessor.GetProperty(PR_SMTP)
+                        except Exception:  # noqa: BLE001
+                            addr = r.Address if "@" in (r.Address or "") else ""
+                        attendees.append({"name": r.Name, "response": RESPONSE.get(r.MeetingResponseStatus, ""),
+                                          **({"email": addr} if addr else {})})
                     events.append({
                         "account": s.DisplayName, "calendar": folder.Name, "title": a.Subject or "",
                         "start": fmt(st), "end": fmt(en), "all_day": bool(a.AllDayEvent),
@@ -227,6 +233,9 @@ def describe(t, list_name, today):
         rt = naive(t.ReminderTime)
         if rt and rt.year < NO_DATE_YEAR:
             item["time"] = rt.strftime("%H:%M")
+    key = next((line[len(KEY_PREFIX):].strip() for line in (t.Body or "").splitlines() if line.startswith(KEY_PREFIX)), "")
+    if key:
+        item["key"] = key  # по нему реестр обязательств узнаёт свою задачу, даже если заголовок поправили
     notes = "\n".join(line for line in (t.Body or "").splitlines() if not line.startswith(KEY_PREFIX)).strip()
     if notes:
         item["notes"] = notes[:500]

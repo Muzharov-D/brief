@@ -417,6 +417,10 @@ def describe(ctx, t, today):
     notes = clean_notes(g(t, "description", "DESCRIPTION"))
     if notes:
         item["notes"] = notes
+    key = next((ln.strip()[len(KEY_PREFIX):].strip() for ln in str(g(t, "description", "DESCRIPTION") or "").splitlines()
+                if ln.strip().startswith(KEY_PREFIX)), "")
+    if key:
+        item["key"] = key  # по ключу реестр обязательств узнаёт свою задачу
     if to_int(g(t, "priority", "PRIORITY")) == 2:
         item["priority"] = "высокий"
     item["url"] = ctx.url(tid)
