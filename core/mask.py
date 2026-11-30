@@ -24,6 +24,11 @@ NUMBERS = [
     re.compile(r"(?<![\d.,])\d{20}(?![\d.,])"),                               # расчётный счёт
 ]
 TOKEN = re.compile(r"\[(Ч|почта|тел|номер|скрыто)(\d+)\]")
+# поля ответов источников, где стоят люди: отправитель, получатели, участники, исполнитель, собеседник
+PERSON_KEYS = {"from", "to", "cc", "bcc", "sender", "chat", "responsible", "assignee", "creator", "organizer",
+               "attendees", "participants", "speakers", "speaker", "author", "forwarded_from", "user_name", "me",
+               "owner_name", "to_name", "person_name"}
+NAME_RX = re.compile(r"^[A-ZА-ЯЁ][a-zа-яё'’-]+(?:\s+[A-ZА-ЯЁ][a-zа-яё'’-]+){1,2}$")
 ENDING = r"[а-яёa-z]{0,3}"
 
 
@@ -31,6 +36,11 @@ def stem(word):
     """Основа имени для поиска в падежах: «Смирнова» найдёт «Смирновой», «Смирнову»."""
     w = word.strip()
     return w[:-1] if len(w) > 3 and w[-1].lower() in "аяйьео" else w
+
+
+def yo(word):
+    """«Пётр» и «Петр» одно и то же: в шаблоне е и ё взаимозаменяемы."""
+    return re.sub(r"[её]", "[её]", re.escape(word), flags=re.I)
 
 
 class Masker:
@@ -45,8 +55,14 @@ class Masker:
         self.v.setdefault("next", {})
         self.changed = False
         self.names = []  # (регулярное выражение, метка)
+        self.pats = []   # (выражение, метка, приоритет): из них собирается self.names
+        self.known = {}  # набор слов имени (в общем виде) и его метка: «Anna Smirnova» = «Смирнова Анна»
         if book is not None and self.cfg.get("names", True):
             self.build_names(book)
+        if self.cfg.get("names", True):
+            for name, tok in self.v.get("learned", {}).items():  # имена, найденные в прошлые запуски
+                self.add_patterns(name, tok)
+            self.compile()
         self.words = [(re.compile(re.escape(w), re.I), w) for w in self.cfg.get("words", [])]
         self.count = 0
 
@@ -63,27 +79,87 @@ class Masker:
         self.changed = True
         return t
 
+    @staticmethod
+    def name_words(name):
+        return re.findall(r"[^\W\d_]{2,}", P.clean_name(name))
+
+    def add_patterns(self, name, tok, alias=False):
+        """Полное имя в любом порядке слов и падеже, фамилия отдельно (от 5 букв), псевдоним одним словом."""
+        words = self.name_words(name)
+        if not words:
+            return
+        if len(words) >= 2:
+            self.known.setdefault(frozenset(P.skeleton(w) for w in words), tok)
+            a, b = yo(stem(words[0])) + ENDING, yo(stem(words[-1])) + ENDING
+            self.pats.append((rf"(?<![\w]){a}\s+{b}(?![\w])", tok, 3))
+            self.pats.append((rf"(?<![\w]){b}\s+{a}(?![\w])", tok, 3))
+            if len(words[-1]) >= 5:
+                self.pats.append((rf"(?<![\w]){b}(?:\s+[А-ЯA-Z]\.\s?(?:[А-ЯA-Z]\.)?)?(?![\w])", tok, 2))
+        elif alias and len(words[0]) >= 5:
+            self.pats.append((rf"(?<![\w]){yo(words[0])}(?![\w])", tok, 1))
+
+    def compile(self):
+        self.pats.sort(key=lambda x: -x[2])
+        self.names = [(re.compile(rx, re.I), t) for rx, t, _ in self.pats]
+
     def build_names(self, book):
-        """Шаблоны имён из справочника людей: полное имя в любом порядке и падеже, фамилия отдельно."""
-        pats = []
+        """Шаблоны имён из справочника людей."""
         for p in book.people:
-            names = [p["name"], *p.get("aliases", [])]
             tok = None
-            for n in names:
-                words = re.findall(r"[^\W\d_]{2,}", P.clean_name(n))
-                if not words:
+            for n in [p["name"], *p.get("aliases", [])]:
+                if not self.name_words(n):
                     continue
                 tok = tok or self.token("Ч", p["name"], key=f"person:{p['id']}")
-                if len(words) >= 2:
-                    a, b = re.escape(stem(words[0])) + ENDING, re.escape(stem(words[-1])) + ENDING
-                    pats.append((rf"(?<![\w]){a}\s+{b}(?![\w])", tok, 3))
-                    pats.append((rf"(?<![\w]){b}\s+{a}(?![\w])", tok, 3))
-                    if len(words[-1]) >= 5:
-                        pats.append((rf"(?<![\w]){b}(?:\s+[А-ЯA-Z]\.\s?(?:[А-ЯA-Z]\.)?)?(?![\w])", tok, 2))
-                elif len(words[0]) >= 5 and n != p["name"]:
-                    pats.append((rf"(?<![\w]){re.escape(words[0])}(?![\w])", tok, 1))  # псевдоним одним словом
-        pats.sort(key=lambda x: -x[2])
-        self.names = [(re.compile(rx, re.I), t) for rx, t, _ in pats]
+                self.add_patterns(n, tok, alias=n != p["name"])
+        self.compile()
+
+    def learn(self, out):
+        """Люди, которых нет в справочнике: имена из полей «от кого», «кому», «участники», «исполнитель»
+        в ответе источника. Им тоже даётся постоянная метка, иначе новый отправитель ушёл бы в модель как есть."""
+        if not self.cfg.get("names", True) or not out or not out.lstrip().startswith(("{", "[")):
+            return 0
+        try:
+            data = json.loads(out)
+        except ValueError:
+            return 0
+        found = []
+
+        def names(v):
+            if isinstance(v, str):
+                n = re.sub(r"\s+", " ", P.clean_name(v)).strip()
+                if NAME_RX.match(n):
+                    found.append(n)
+            elif isinstance(v, dict):
+                names(v.get("name") or "")
+            elif isinstance(v, list):
+                for x in v:
+                    names(x)
+
+        def walk(v):
+            if isinstance(v, dict):
+                for k, x in v.items():
+                    if k in PERSON_KEYS:
+                        names(x)
+                    else:
+                        walk(x)
+            elif isinstance(v, list):
+                for x in v:
+                    walk(x)
+
+        walk(data)
+        learned = self.v.setdefault("learned", {})
+        new = 0
+        for n in found:
+            if n in learned:
+                continue
+            sk = frozenset(P.skeleton(w) for w in self.name_words(n))
+            tok = self.known.get(sk) or self.token("Ч", n, key="name:" + "|".join(sorted(sk)))
+            learned[n] = tok
+            self.add_patterns(n, tok)
+            self.changed, new = True, new + 1
+        if new:
+            self.compile()
+        return new
 
     def mask(self, text):
         if not text:

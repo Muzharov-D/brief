@@ -137,7 +137,7 @@ class CoreTest(unittest.TestCase):
         self.assertIn("нет такого инструмента", tool_results[6])  # удалять нечем
         a = self.audit()
         self.assertTrue(any(x["event"] == "отказ" for x in a))
-        self.assertTrue(any(x["event"] == "write" and x["path"] == ".tmp/msg.txt" for x in a))
+        self.assertTrue(any(x["event"] == "write" and x["path"] == ".tmp/<файл>" for x in a))
         self.assertTrue(all(x["agent"] == "тест" for x in a if x["event"] in ("run", "model", "write")))
         out = self.brief("audit").stdout
         self.assertIn("ОТКАЗАНО", out)

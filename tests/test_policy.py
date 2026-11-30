@@ -341,6 +341,23 @@ class PolicyTest(unittest.TestCase):
             self.assertEqual(len(set(re.findall(r"\[Ч\d+\]", s))), 1)  # один человек, одна метка
             self.assertIn("anna@x.ru", m.unmask(s))
             self.assertEqual(m.mask("Сумма 1 250 000 руб, 15.11.2026"), "Сумма 1 250 000 руб, 15.11.2026")
+
+            # люди, которых нет в справочнике: из полей «от кого», «участники»
+            out = json.dumps({"from": "2026-11-01", "items": [
+                {"from": "Пётр Котов <p.kotov@x.ru>", "text": "Котов обещал, Пётр Котов подтвердил"},
+                {"from": "Anna Smirnova <a@corp.ru>", "text": "Anna Smirnova пишет"},
+                {"attendees": ["Labutin Sergey (принял)"], "title": "Созвон с Labutin Sergey"}]}, ensure_ascii=False)
+            self.assertEqual(m.learn(out), 3)
+            s2 = m.mask(out)
+            for real in ("Котов", "Labutin", "Anna Smirnova"):
+                self.assertNotIn(real, s2)
+            tok_anna = re.search(r"\[Ч\d+\]", m.mask("Анна Смирнова")).group(0)
+            self.assertIn(tok_anna + " пишет", s2)              # латиницей тот же человек, та же метка
+            self.assertIn("2026-11-01", s2)                      # дата в поле from не имя
+            m.save()
+            m2 = mask.Masker(self.tmp / "v.json", None)          # следующий запуск помнит выученные имена
+            self.assertNotIn("Котов", m2.mask("Встреча с Петром Котовым"))
+            self.assertNotIn("Петр", m2.mask("Встреча с Петром Котовым"))   # е вместо ё
         finally:
             sys.path.remove(str(self.repo / "core"))
             for k in ("people", "mask"):
@@ -419,6 +436,13 @@ class PolicyTest(unittest.TestCase):
         sec = (self.ws / "Отчёты/Для ИБ.md").read_text(encoding="utf-8")
         for words in ("Тест", "Модели", "без обезличивания", "Почта (тест)", "конфиденциально", "Журнал действий"):
             self.assertIn(words, sec)
+        self.assertIn("Пределы политики", sec)
+        self.assertIn("НЕ системная", sec)                     # политика из переменной: честно сказано
+        self.assertIn("не полное обезличивание", sec)
+        self.brief("profile", "runtime", json.dumps({"kind": "claude"}))
+        self.brief("policy")
+        sec = (self.ws / "Отчёты/Для ИБ.md").read_text(encoding="utf-8")
+        self.assertIn("личная подписка", sec)
 
         r = self.brief("support")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -441,6 +465,39 @@ class PolicyTest(unittest.TestCase):
         self.assertTrue(list((self.tmp / "user/.Trash").glob("venv-огонёк-*")))   # в Корзине, не стёрто
         self.assertTrue((self.ws / "Контекст.md").exists())
         self.assertTrue((self.home / "profile.json").exists())
+
+    def test_system_policy_wins_over_env(self):
+        sys.path.insert(0, str(self.repo / "core"))
+        try:
+            import policy as pm
+            sysf = self.tmp / "system-policy.json"
+            sysf.write_text(json.dumps({"organization": "Компания", "models": {"allow": ["ollama"]}}), encoding="utf-8")
+            self.set_policy(organization="Своя")                  # сотрудник подложил свою через BRIEF_POLICY
+            old, os.environ["BRIEF_POLICY"] = os.environ.get("BRIEF_POLICY"), str(self.policy)
+            orig = pm.system_path
+            pm.system_path = lambda: sysf
+            try:
+                pol = pm.Policy(self.home)
+                self.assertEqual(pol.organization, "Компания")
+                self.assertTrue(pol.managed)
+                self.assertFalse(pol.model_allowed({"kind": "claude"}))
+                sysf.unlink()
+                self.assertEqual(pm.Policy(self.home).organization, "Своя")   # без системной: пилот по переменной
+                self.assertFalse(pm.Policy(self.home).managed)
+            finally:
+                pm.system_path = orig
+                os.environ.pop("BRIEF_POLICY") if old is None else os.environ.__setitem__("BRIEF_POLICY", old)
+        finally:
+            sys.path.remove(str(self.repo / "core"))
+            sys.modules.pop("policy", None)
+
+    def test_audit_has_no_search_words(self):
+        self.run_json("mail", "list", "Смирнова", "a.smirnova@corp.ru", "73")
+        row = self.audit()[-1]
+        self.assertEqual(row["args"][0], "list")
+        self.assertEqual(row["args"][-1], "73")
+        self.assertNotIn("Смирнова", json.dumps(row, ensure_ascii=False))
+        self.assertNotIn("a.smirnova", json.dumps(row, ensure_ascii=False))
 
     def test_miniapp_off(self):
         self.set_policy(notify={"miniapp": False})

@@ -2,10 +2,11 @@
 """Политика компании: что Огоньку разрешено на этом компьютере. Её задаёт компания (ИТ, ИБ), а не пользователь.
 
 Где лежит (берётся первый найденный файл):
-  BRIEF_POLICY                                      путь из переменной окружения (тесты, особые установки)
   Mac:     /Library/Application Support/Ogonyok/policy.json   (меняет только администратор)
   Windows: %ProgramData%\\Ogonyok\\policy.json                 (меняет только администратор)
+  BRIEF_POLICY                                      путь из переменной окружения (тесты, пилот без администратора)
   ~/.brief/policy.json                              для пилота без администратора
+Системный файл всегда главнее: переменной окружения его не подменить.
 Нет файла: действует обычный личный режим, ограничений сверх настроек владельца нет.
 
 Поля (все необязательные), пример: templates/policy.example.json, описание: docs/Политика компании.md
@@ -30,14 +31,23 @@ MODES = ("auto", "confirm", "deny")
 LOCAL_HOSTS = re.compile(r"^https?://(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(/|$)", re.I)
 
 
+def system_path():
+    """Путь задан в коде, а не переменной окружения: иначе его подменил бы сам сотрудник."""
+    if sys.platform == "darwin":
+        return Path("/Library/Application Support/Ogonyok/policy.json")
+    if os.name == "nt":  # ProgramData системная, её не переопределяют при входе пользователя
+        return Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Ogonyok" / "policy.json"
+    return None
+
+
 def locations(home):
+    """Системная политика (её ставит администратор) первой: сотрудник не подменит её своей переменной окружения."""
     out = []
+    sp = system_path()
+    if sp:
+        out.append(sp)
     if os.environ.get("BRIEF_POLICY"):
         out.append(Path(os.environ["BRIEF_POLICY"]))
-    if sys.platform == "darwin":
-        out.append(Path("/Library/Application Support/Ogonyok/policy.json"))
-    elif os.name == "nt":
-        out.append(Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Ogonyok" / "policy.json")
     out.append(Path(home) / "policy.json")
     return out
 
@@ -72,7 +82,8 @@ class Policy:
     @property
     def managed(self):
         """Политика из системной папки: её не поменять без прав администратора."""
-        return self.active and not str(self.path).startswith(str(Path.home() / ".brief"))
+        sp = system_path()
+        return self.active and sp is not None and self.path == sp
 
     @property
     def organization(self):

@@ -306,8 +306,34 @@ def resolve(cap, p, cid=None):
 
 # ---------- журнал аудита ----------
 
+SAFE_ARG = re.compile(r"[A-Za-z0-9_.:+-]{1,40}")
+
+
+def audit_arg(a):
+    """В журнал только команды, числа и номера. Поисковые слова (имена, темы), адреса и имена файлов
+    не пишем: журнал уходит в архив поддержки и смотрится службой безопасности, переписки в нём быть не должно."""
+    a = str(a)
+    if SAFE_ARG.fullmatch(a):
+        return a
+    if "/" in a or "\\" in a:
+        ext = Path(a).suffix.lower()
+        return f"<файл{(' ' + ext) if re.fullmatch(r'[.][a-z0-9]{1,5}', ext) else ''}>"
+    return f"<текст, {len(a)} симв.>"
+
+
+def audit_path(rel):
+    """Путь в рабочей папке: только папка верхнего уровня (имя файла бывает именем человека)."""
+    parts = Path(str(rel)).parts
+    return parts[0] + ("/<файл>" if len(parts) > 1 else "") if parts else ""
+
+
 def audit(event, **kw):
-    """Одна строка JSON на действие: кто (агент), что вызвал, с какими аргументами, сколько получил. Содержимое не пишем."""
+    """Одна строка JSON на действие: кто (агент), что вызвал, какие команды, сколько получил. Содержимое,
+    поисковые слова, адреса и имена файлов не пишем (audit_arg)."""
+    if isinstance(kw.get("args"), list):
+        kw["args"] = [audit_arg(a) for a in kw["args"]]
+    if isinstance(kw.get("path"), str):
+        kw["path"] = audit_path(kw["path"])
     AUDIT.mkdir(mode=0o700, parents=True, exist_ok=True)
     row = {"at": datetime.now().isoformat(timespec="seconds"), "agent": os.environ.get("BRIEF_AGENT") or os.environ.get("BRIEF_ACTOR") or "человек",
            "event": event, **kw}
@@ -461,6 +487,7 @@ def run_one(cap, cid, rest, p, timeout):
     if os.environ.get("BRIEF_MASK"):
         m = get_masker(p)
         before = m.count
+        m.learn(out)  # новые люди из ответа (отправители, участники) получают метку до того, как ответ уйдёт модели
         out = m.mask(out)
         masked = m.count - before
         m.save()
