@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Огонёк — В. День</title>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f8f8f7; --side:#f0f0ee; --card:#fff; --raised:#ebebe8;
+  --line:rgba(22,22,20,.08); --line2:rgba(22,22,20,.14);
+  --t1:#181816; --t2:#55554f; --t3:#76766f;
+  --ember:#F58A2B; --ember-ink:#A8530F; --ember-soft:#fdf1e6; --late:#c2372f;
+  --meet:#e9e8e4; --meet-key:#26262a;
+  --hour:64px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font:400 14px/20px "Onest",system-ui,sans-serif;color:var(--t1);background:var(--bg);-webkit-font-smoothing:antialiased}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;font-size:12px}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app{display:grid;grid-template-columns:240px 1fr 400px;height:100vh;min-height:900px}
+
+.side{background:var(--side);border-right:1px solid var(--line);padding:12px;display:flex;flex-direction:column}
+.lights{display:flex;gap:8px;padding:4px 8px 20px}
+.lights i{width:12px;height:12px;border-radius:6px;background:#d8d8d4;display:block}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 20px}
+.brand img{width:24px;height:24px}.brand b{font-weight:600;font-size:16px}
+.nav a{display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border-radius:8px;color:var(--t1);text-decoration:none;margin-bottom:2px}
+.nav a .i{color:var(--t3)}
+.nav a.on{background:var(--card);box-shadow:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.04)}
+.nav a.on .i{color:var(--ember)}
+.nav a .n{margin-left:auto;color:var(--t3)}
+.nav a .n.hot{color:var(--ember-ink)}
+.sec{font-size:12px;color:var(--t3);padding:24px 8px 8px}
+.side .foot{margin-top:auto;padding:12px 8px 0;border-top:1px solid var(--line);color:var(--t3);font-size:12px;display:flex;gap:8px;align-items:center}
+.live{width:6px;height:6px;border-radius:3px;background:#4b9e6e}
+
+/* день */
+.day{display:flex;flex-direction:column;min-width:0;background:var(--card)}
+.dhead{display:flex;align-items:flex-end;gap:16px;padding:28px 32px 20px;border-bottom:1px solid var(--line)}
+.dhead h1{font-size:28px;line-height:32px;font-weight:500}
+.dhead .sub{color:var(--t3);padding-bottom:3px}
+.dhead .sw{margin-left:auto;display:flex;gap:4px}
+.dhead .sw span{height:28px;padding:0 10px;border-radius:6px;display:flex;align-items:center;color:var(--t2)}
+.dhead .sw span.on{background:var(--raised);color:var(--t1)}
+.grid{position:relative;flex:1;overflow:hidden;padding:12px 32px 0 88px}
+.hours{position:absolute;left:32px;right:32px;top:12px}
+.hours div{height:var(--hour);border-top:1px solid var(--line);position:relative}
+.hours div span{position:absolute;left:0;top:-9px;color:var(--t3);background:var(--card);padding-right:8px}
+.lane{position:relative;height:calc(var(--hour)*12)}
+.ev{position:absolute;left:0;right:0;border-radius:8px;padding:6px 12px;overflow:hidden}
+.ev .tt{font-weight:500;line-height:18px}
+.ev .mm{font-size:12px;color:var(--t3);line-height:16px;margin-top:2px}
+.meet{background:var(--meet);right:38%}
+.meet.done{opacity:.55}
+.meet.key{background:var(--meet-key);color:#f4f3ef}
+.meet.key .mm{color:#b8b6ae}
+.task{left:auto;right:0;width:36%;background:var(--card);box-shadow:0 0 0 1px var(--line2),0 1px 2px rgba(0,0,0,.05);display:grid;grid-template-columns:18px 1fr;column-gap:8px;padding:6px 10px}
+.task.prop{box-shadow:0 0 0 1px rgba(245,138,43,.55);background:var(--ember-soft)}
+.task .chk{width:14px;height:14px;border-radius:7px;border:1.5px solid #b5b5b0;margin-top:2px}
+.task .tt{font-weight:400}
+.task .mm{display:flex;align-items:center;gap:4px}
+.task .mm .i{width:12px;height:12px}
+.fl{width:9px;height:11px;flex:none}
+.now{position:absolute;left:-16px;right:0;height:0;border-top:2px solid var(--ember);z-index:3}
+.now:before{content:"";position:absolute;left:-4px;top:-5px;width:8px;height:8px;border-radius:4px;background:var(--ember)}
+.now span{position:absolute;left:-56px;top:-10px;padding:0 8px 0 16px;background:var(--card);color:var(--ember-ink);font-weight:500}
+.dl{position:absolute;left:0;right:0;z-index:2;height:0;border-top:1px dashed var(--late)}
+.dl span{position:absolute;right:0;top:-11px;background:var(--card);padding-left:8px;color:var(--late);font-size:12px;display:flex;align-items:center;gap:6px}
+.gapw{position:absolute;left:0;right:38%;border-radius:8px;border:1px dashed var(--line2);color:var(--t3);font-size:12px;display:flex;align-items:center;padding:0 12px}
+
+/* правая колонка */
+.right{overflow:auto;padding:28px 24px;border-left:1px solid var(--line)}
+.right h2{font-size:15px;font-weight:500;display:flex;gap:8px;align-items:baseline;margin-bottom:8px}
+.right h2 .c{color:var(--t3);font-weight:400}
+.pile{background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--line);margin-bottom:32px}
+.pile .x{display:grid;grid-template-columns:18px 1fr auto;column-gap:10px;padding:10px 14px;border-top:1px solid var(--line);align-items:start}
+.pile .x:first-child{border-top:0}
+.pile .chk{width:14px;height:14px;border-radius:7px;border:1.5px solid #b5b5b0;margin-top:3px}
+.pile .s{font-size:12px;color:var(--t3);display:flex;align-items:center;gap:6px;margin-top:2px}
+.pile .s .i{width:12px;height:12px}
+.pile .m{color:var(--t3)}
+.pile .m.late{color:var(--late)}
+.ledger{background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--line)}
+.ledger .p{display:grid;grid-template-columns:28px 1fr;column-gap:10px;padding:12px 14px;border-top:1px solid var(--line)}
+.ledger .p:first-child{border-top:0}
+.av{width:28px;height:28px;border-radius:14px;background:var(--raised);color:var(--t2);font-size:11px;font-weight:500;display:grid;place-items:center}
+.ledger .nm{font-weight:500;display:flex;justify-content:space-between}
+.ledger .nm .mono{color:var(--t3);font-weight:400}
+.ledger .ln{display:grid;grid-template-columns:16px 1fr auto;column-gap:6px;font-size:13px;color:var(--t2);margin-top:4px}
+.ledger .ln .i{width:14px;height:14px;margin-top:3px;color:var(--t3)}
+.ledger .ln.mine .i{color:var(--ember-ink)}
+.ledger .ln .d{color:var(--t3)}
+.ledger .ln .d.late{color:var(--late)}
+.legend{display:flex;gap:16px;color:var(--t3);font-size:12px;margin:-4px 0 12px}
+.legend span{display:flex;gap:4px;align-items:center}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="cal" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="box" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="mail" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+  <symbol id="video" viewBox="0 0 24 24"><path d="m16 13 5.22 3.48a.5.5 0 0 0 .78-.42V7.87a.5.5 0 0 0-.75-.43L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+  <symbol id="msg" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M17 7 7 17M16 17H7V8"/></symbol>
+  <symbol id="doc" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 13H8M16 17H8"/></symbol>
+  <symbol id="flame" viewBox="0 0 10 12"><path d="M5 0c.9 2.2-.1 3.4 1.6 4.7.8-.8 1.1-1.9 1-2.7C9.6 3.8 10.6 6.400 10.5 8.8 10.4 11 8.400 12 5.100 12 2.100 12 .1 11 0 8.400-.2 6.6.8 5.200 1.900 4.200c-.1 1.300.3 2 .9 2.300C2.600 3.700 4 2.600 5 0Z" fill="#F58A2B" stroke="none"/></symbol>
+</svg>
+
+<div class="app">
+  <aside class="side">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="brand"><img src="../маскот/огонёк/огонёк-круг-64.png" alt=""><b>Огонёк</b></div>
+    <nav class="nav">
+      <a href="#"><svg class="i"><use href="#inbox"/></svg>Входящие<span class="n mono hot">3</span></a>
+      <a href="#" class="on"><svg class="i"><use href="#sun"/></svg>Сегодня<span class="n mono">7</span></a>
+      <a href="#"><svg class="i"><use href="#cal"/></svg>Неделя<span class="n mono">14</span></a>
+      <a href="#"><svg class="i"><use href="#box"/></svg>Без срока<span class="n mono">9</span></a>
+      <a href="#"><svg class="i"><use href="#check"/></svg>Журнал</a>
+    </nav>
+    <div class="sec">Обещания</div>
+    <nav class="nav">
+      <a href="#"><svg class="i"><use href="#up"/></svg>Я должен<span class="n mono">6</span></a>
+      <a href="#"><svg class="i"><use href="#down"/></svg>Мне должны<span class="n mono">5</span></a>
+      <a href="#"><svg class="i"><use href="#user"/></svg>Люди<span class="n mono">23</span></a>
+    </nav>
+    <div class="sec">Списки</div>
+    <nav class="nav">
+      <a href="#"><svg class="i"><use href="#folder"/></svg>Линия 2027<span class="n mono">5</span></a>
+      <a href="#"><svg class="i"><use href="#folder"/></svg>Пилот ассистента<span class="n mono">3</span></a>
+      <a href="#"><svg class="i"><use href="#folder"/></svg>Работа<span class="n mono">12</span></a>
+      <a href="#"><svg class="i"><use href="#folder"/></svg>Личное<span class="n mono">4</span></a>
+    </nav>
+    <div class="foot"><span class="live"></span>Разобрал почту в 10:02</div>
+  </aside>
+
+  <section class="day">
+    <div class="dhead"><h1>Вторник, 1 декабря</h1><span class="sub">7 встреч, 5 задач</span>
+      <div class="sw"><span>‹</span><span class="on">Сегодня</span><span>›</span></div></div>
+    <div class="grid">
+      <div class="hours mono">
+        <div><span>08:00</span></div><div><span>09:00</span></div><div><span>10:00</span></div><div><span>11:00</span></div><div><span>12:00</span></div><div><span>13:00</span></div><div><span>14:00</span></div><div><span>15:00</span></div><div><span>16:00</span></div><div><span>17:00</span></div><div><span>18:00</span></div><div><span>19:00</span></div>
+      </div>
+      <div class="lane">
+        <div class="ev meet done" style="top:64px;height:30px"><div class="tt">Планёрка</div></div>
+        <div class="ev meet" style="top:128px;height:62px"><div class="tt">Показ ассистента руководителя</div><div class="mm">Павел Орлов, ИТ, ИБ · идёт</div></div>
+        <div class="ev meet key" style="top:192px;height:46px"><div class="tt">Ирина Соколова: бюджет линии</div><div class="mm">Справка готова · что обещали друг другу</div></div>
+        <div class="ev task prop" style="top:240px;height:28px;padding-top:4px"><span class="chk"></span><div class="tt" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Ответить Елене Громовой</div></div>
+        <div class="ev task prop" style="top:270px;height:44px"><span class="chk"></span><div><div class="tt">Список руководителей Павлу Орлову</div><div class="mm"><svg class="i"><use href="#clock"/></svg>до совещания с ним в 13:00</div></div></div>
+        <div class="gapw" style="top:240px;height:74px">Окно 11:45–13:00</div>
+        <div class="ev meet" style="top:320px;height:62px"><div class="tt">Пилот ассистента: требования</div><div class="mm">Павел Орлов, служба ИБ</div></div>
+        <div class="ev meet" style="top:400px;height:62px"><div class="tt">Поставщики оборудования</div><div class="mm">Елена Громова, Кирилл Воронов</div></div>
+        <div class="ev meet" style="top:480px;height:94px"><div class="tt">Инвестиционный комитет</div><div class="mm">Линия 2027, третий вопрос</div></div>
+        <div class="ev task" style="top:578px;height:28px;padding-top:4px"><span class="chk"></span><div class="tt">Слайды для защиты бюджета</div></div>
+        <div class="ev meet" style="top:608px;height:62px"><div class="tt">Один на один: Михаил Зуев</div><div class="mm">Он должен: прогноз загрузки, завтра</div></div>
+        <div class="ev task" style="top:688px;height:28px;padding-top:4px"><span class="chk"></span><div class="tt">Положение о премировании</div></div>
+        <div class="dl" style="top:176px"><span class="mono"><svg class="fl"><use href="#flame"/></svg>10:45 отправить Ирине Соколовой расчёт окупаемости</span></div>
+        <div class="now" style="top:133px"><span class="mono">10:05</span></div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="right">
+    <h2>Без времени <span class="c mono">3</span></h2>
+    <div class="legend"><span><svg class="fl"><use href="#flame"/></svg>нашёл Огонёк</span><span>перетащите в окно дня</span></div>
+    <div class="pile">
+      <div class="x"><span class="chk"></span><div>Согласовать регламент контроля поручений<div class="s"><svg class="fl"><use href="#flame"/></svg><svg class="i"><use href="#mail"/></svg>письмо канцелярии, 27.11</div></div><span class="m late mono">2 дня</span></div>
+      <div class="x"><span class="chk"></span><div>Служебная записка о командировке в Казань<div class="s"><svg class="i"><use href="#folder"/></svg>Работа</div></div><span class="m mono"></span></div>
+      <div class="x"><span class="chk"></span><div>Позвонить в «Северсталь-логистик» по графику поставок<div class="s"><svg class="fl"><use href="#flame"/></svg><svg class="i"><use href="#video"/></svg>созвон с Кириллом Вороновым</div></div><span class="m mono">ср</span></div>
+    </div>
+
+    <h2>Обещания на сегодня и завтра</h2>
+    <div class="ledger">
+      <div class="p"><span class="av">ИС</span><div>
+        <div class="nm">Ирина Соколова <span class="mono">11:00</span></div>
+        <div class="ln mine"><svg class="i"><use href="#up"/></svg><span>Расчёт окупаемости линии</span><span class="d mono">10:45</span></div>
+        <div class="ln"><svg class="i"><use href="#down"/></svg><span>Вариант бюджета без линии</span><span class="d mono">3.12</span></div></div></div>
+      <div class="p"><span class="av">ПО</span><div>
+        <div class="nm">Павел Орлов <span class="mono">13:00</span></div>
+        <div class="ln mine"><svg class="i"><use href="#up"/></svg><span>Список руководителей для пилота</span><span class="d late mono">1 день</span></div>
+        <div class="ln"><svg class="i"><use href="#down"/></svg><span>Требования ИБ к пилоту</span><span class="d mono">4.12</span></div></div></div>
+      <div class="p"><span class="av">КВ</span><div>
+        <div class="nm">Кирилл Воронов <span class="mono">14:15</span></div>
+        <div class="ln"><svg class="i"><use href="#down"/></svg><span>КП по оборудованию</span><span class="d late mono">1 день</span></div></div></div>
+      <div class="p"><span class="av">МЗ</span><div>
+        <div class="nm">Михаил Зуев <span class="mono">17:30</span></div>
+        <div class="ln"><svg class="i"><use href="#down"/></svg><span>Прогноз загрузки на I квартал</span><span class="d mono">2.12</span></div></div></div>
+    </div>
+  </aside>
+</div>
+</body>
+</html>

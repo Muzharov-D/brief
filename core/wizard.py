@@ -32,11 +32,14 @@ LAST = [time.monotonic()]
 JOBS = {}
 
 
-def sh(args, timeout=300):
-    """Команда brief; ответ JSON, если он JSON, иначе текст."""
+def sh(args, timeout=300, ui=False):
+    """Команда brief; ответ JSON, если он JSON, иначе текст. ui: действие владельца в окне Огонька."""
+    env = {k: v for k, v in os.environ.items() if k not in ("BRIEF_AGENT", "BRIEF_UI")}
+    env["BRIEF_ACTOR"] = "владелец в окне Огонька" if ui else "мастер настройки"
+    if ui:
+        env["BRIEF_UI"] = "1"  # только так помощник Напоминаний даёт менять задачи в любых списках
     try:
-        r = subprocess.run([*BRIEF, *args], capture_output=True, text=True, encoding="utf-8", timeout=timeout,
-                           env=dict({k: v for k, v in os.environ.items() if k != "BRIEF_AGENT"}, BRIEF_ACTOR="мастер настройки"))
+        r = subprocess.run([*BRIEF, *args], capture_output=True, text=True, encoding="utf-8", timeout=timeout, env=env)
         out = r.stdout.strip()
         try:
             return json.loads(out)
@@ -151,6 +154,9 @@ def claude_login_windows():
 def api(name, body):
     if name == "ping":
         return {"ok": True}
+    if name.startswith("ui_"):  # окно Огонька: задачи, обещания, день
+        import ui
+        return ui.api(name[3:], body, lambda a, t=300: sh(a, t, ui=True))
     if name == "state":
         return state()
     if name == "save":
@@ -279,7 +285,9 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         LAST[0] = time.monotonic()
         path = self.path.split("?")[0]
-        files = {"/": ("index.html", "text/html; charset=utf-8"), "/ogonyok.svg": ("ogonyok.svg", "image/svg+xml")}
+        main = "app.html" if brief.load_profile().get("setup_done") else "index.html"  # после настройки главное окно
+        files = {"/": (main, "text/html; charset=utf-8"), "/settings": ("index.html", "text/html; charset=utf-8"),
+                 "/ogonyok.svg": ("ogonyok.svg", "image/svg+xml"), "/ogonyok.png": ("ogonyok.png", "image/png")}
         if path not in files:
             return self._send(404, {"error": "нет"})
         name, ctype = files[path]

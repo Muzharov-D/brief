@@ -11,6 +11,11 @@
 //                                    "keep_one": true со списком закрывает дубли, оставляя самую раннюю.
 //   retime <вход_json> <файл_json>   время и напоминание задачам со сроком сегодня: {"items":[{"title","list"?,"time"?}]}
 // Вход add: {"items":[{"list","title","notes","due":"ГГГГ-ММ-ДД","time":"ЧЧ:ММ","key","priority":"high"?}]}
+//   update <вход_json> <файл_json> owner  правка из окна Огонька (сам владелец, не агент): {"items":[{"id",
+//                                    "due":"ГГГГ-ММ-ДД"|""?, "time":"ЧЧ:ММ"|""?, "title"?, "notes"?, "list"?, "done":true|false?,
+//                                    "priority":"high"|""?}]}. Задача находится по id из list/done. Ничего не удаляет.
+// list и done отдают id и created; list <дней> <файл> all добавляет задачи без срока из всех списков (undated_other).
+// add <вход> <файл> owner: из окна Огонька можно писать в любой список.
 import EventKit
 import Foundation
 
@@ -44,6 +49,7 @@ guard granted else {
 let cal = Calendar.current
 let dayFmt = DateFormatter(); dayFmt.dateFormat = "yyyy-MM-dd"; dayFmt.timeZone = .current
 let timeFmt = DateFormatter(); timeFmt.dateFormat = "HH:mm"; timeFmt.timeZone = .current
+let stampFmt = DateFormatter(); stampFmt.dateFormat = "yyyy-MM-dd'T'HH:mm"; stampFmt.timeZone = .current
 
 func fetch(_ predicate: NSPredicate) -> [EKReminder] {
     var result: [EKReminder] = []
@@ -54,7 +60,8 @@ func fetch(_ predicate: NSPredicate) -> [EKReminder] {
 }
 
 func describe(_ r: EKReminder, today: Date) -> [String: Any] {
-    var item: [String: Any] = ["list": r.calendar.title, "title": r.title ?? ""]
+    var item: [String: Any] = ["list": r.calendar.title, "title": r.title ?? "", "id": r.calendarItemIdentifier]
+    if let c = r.creationDate { item["created"] = stampFmt.string(from: c) }
     if let dc = r.dueDateComponents, let due = cal.date(from: dc) {
         item["due"] = dayFmt.string(from: due)
         if dc.hour != nil { item["time"] = timeFmt.string(from: due) }
@@ -81,19 +88,27 @@ case "list":
     let horizon = cal.date(byAdding: .day, value: Int(daysAhead) + 1, to: today)!
     let lists = store.calendars(for: .reminder)
     let open = fetch(store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: lists))
-    var dated: [[String: Any]] = [], undated: [[String: Any]] = []
+    let all = args.count > 4 && args[4] == "all"
+    var dated: [[String: Any]] = [], undated: [[String: Any]] = [], other: [[String: Any]] = []
     for r in open where r.calendar.title != BRIEF_LIST {
         if let dc = r.dueDateComponents, let due = cal.date(from: dc) {
             if due < horizon { dated.append(describe(r, today: today)) }
         } else if ALLOWED_LISTS.contains(r.calendar.title) {
             undated.append(describe(r, today: today))
+        } else if all {
+            other.append(describe(r, today: today))
         }
     }
     dated.sort { ($0["due"] as? String ?? "") < ($1["due"] as? String ?? "") }
     var counts: [String: Int] = [:]
     for r in open { counts[r.calendar.title, default: 0] += 1 }
-    finish(["today": dayFmt.string(from: today), "due": dated, "agent_lists_undated": undated,
-            "open_by_list": counts], to: path)
+    var out: [String: Any] = ["today": dayFmt.string(from: today), "due": dated, "agent_lists_undated": undated,
+                              "open_by_list": counts]
+    if all {
+        out["undated_other"] = other
+        out["lists"] = store.calendars(for: .reminder).map { $0.title }.filter { $0 != BRIEF_LIST }.sorted()
+    }
+    finish(out, to: path)
 
 case "done":
     let daysBack = args.count > 2 ? Int(args[2]) ?? 7 : 7
@@ -137,7 +152,8 @@ case "add":
     for item in items {
         let title = (item["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let listName = item["list"] as? String ?? ALLOWED_LISTS[0]
-        guard !title.isEmpty, ALLOWED_LISTS.contains(listName) else { refused.append("\(listName): \(title)"); continue }
+        let owner = args.count > 4 && args[4] == "owner"
+        guard !title.isEmpty, owner || ALLOWED_LISTS.contains(listName) else { refused.append("\(listName): \(title)"); continue }
         do {
             let target = try list(named: listName)
             let key = item["key"] as? String ?? ""
@@ -246,6 +262,56 @@ case "retime":
         }
     }
     finish(["changed": changed, "not_found": notFound], to: path)
+
+case "update":
+    guard args.count > 4, args[4] == "owner", let input = try? Data(contentsOf: URL(fileURLWithPath: args[2])),
+          let json = try? JSONSerialization.jsonObject(with: input) as? [String: Any],
+          let items = json["items"] as? [[String: Any]] else {
+        finish(["error": "Вход: update <вход_json> <файл_json> owner, формат {\"items\":[{\"id\",…}]}"], to: args.count > 3 ? args[3] : nil, code: 1)
+    }
+    let path = args[3]
+    var changed: [[String: Any]] = [], notFound: [String] = [], failed: [String] = []
+    let today = cal.startOfDay(for: Date())
+    for item in items.prefix(50) {
+        let id = item["id"] as? String ?? ""
+        guard let r = store.calendarItem(withIdentifier: id) as? EKReminder else { notFound.append(id); continue }
+        if let t = item["title"] as? String, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            r.title = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let n = item["notes"] as? String {
+            // строку key: сохраняем: по ней реестр обязательств узнаёт задачу
+            let key = (r.notes ?? "").split(separator: "\n").first(where: { $0.hasPrefix(KEY_PREFIX) }).map(String.init)
+            let body = n.trimmingCharacters(in: .whitespacesAndNewlines)
+            let joined = [body, key ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+            r.notes = joined.isEmpty ? nil : joined
+        }
+        if let l = item["list"] as? String, let c = store.calendars(for: .reminder).first(where: { $0.title == l }) {
+            r.calendar = c
+        }
+        if let p = item["priority"] as? String { r.priority = p == "high" ? 1 : 0 }
+        if item["due"] != nil || item["time"] != nil {
+            let dueStr = item["due"] as? String ?? (r.dueDateComponents.flatMap { cal.date(from: $0) }.map { dayFmt.string(from: $0) } ?? "")
+            let oldTime = r.dueDateComponents?.hour != nil ? r.dueDateComponents.flatMap { cal.date(from: $0) }.map { timeFmt.string(from: $0) } : nil
+            let timeStr = item["time"] as? String ?? (item["due"] as? String == "" ? "" : (oldTime ?? ""))
+            for a in r.alarms ?? [] { r.removeAlarm(a) }
+            if let day = dayFmt.date(from: dueStr) {
+                var dc = cal.dateComponents([.year, .month, .day], from: day)
+                let parts = timeStr.split(separator: ":").compactMap { Int($0) }
+                if parts.count == 2 { dc.hour = parts[0]; dc.minute = parts[1] }
+                r.dueDateComponents = dc
+                let h = parts.count == 2 ? parts[0] : 10, m = parts.count == 2 ? parts[1] : 0
+                if let at = cal.date(bySettingHour: h, minute: m, second: 0, of: day), at > Date() {
+                    r.addAlarm(EKAlarm(absoluteDate: at))
+                }
+            } else {
+                r.dueDateComponents = nil
+            }
+        }
+        if let d = item["done"] as? Bool { r.isCompleted = d }
+        do { try store.save(r, commit: true); changed.append(describe(r, today: today)) }
+        catch { failed.append("\(r.title ?? id): \(error.localizedDescription)") }
+    }
+    finish(["changed": changed, "not_found": notFound, "failed": failed], to: path)
 
 default:
     finish(["error": "Команды: list <дней> <файл> | done <дней> <файл> | add <вход> <файл> | complete <вход> <файл>"], to: args.count > 2 ? args.last : nil, code: 1)

@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Огонёк — Б. Пульт</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f7f7f6; --side:#efefed; --card:#fff; --raised:#ececea; --sel:#fff7ef;
+  --line:rgba(20,20,19,.08); --line2:rgba(20,20,19,.14);
+  --t1:#161615; --t2:#52524f; --t3:#74746f;
+  --ember:#F58A2B; --ember-ink:#A8530F; --ember-soft:#fdf1e6; --late:#c2372f;
+  --ease:cubic-bezier(.22,1,.36,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font:400 13px/20px "IBM Plex Sans",system-ui,sans-serif;color:var(--t1);background:var(--bg);-webkit-font-smoothing:antialiased}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;font-size:12px}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app{display:grid;grid-template-columns:220px minmax(560px,1fr) 440px;height:100vh;min-height:860px}
+
+.side{background:var(--side);border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column}
+.lights{display:flex;gap:8px;padding:4px 8px 16px}
+.lights i{width:12px;height:12px;border-radius:6px;background:#d8d8d4;display:block}
+.brand{display:flex;align-items:center;gap:8px;padding:0 8px 16px}
+.brand img{width:20px;height:20px}.brand b{font-weight:600;font-size:14px}
+.nav a{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px;color:var(--t1);text-decoration:none;margin-bottom:2px}
+.nav a .i{color:var(--t3);width:14px;height:14px}
+.nav a.on{background:var(--card);box-shadow:0 0 0 1px var(--line)}
+.nav a .n{margin-left:auto;color:var(--t3)}
+.nav a .n.hot{color:var(--ember-ink)}
+.sec{font-size:12px;color:var(--t3);padding:20px 8px 6px}
+.side .foot{margin-top:auto;padding:12px 8px 0;border-top:1px solid var(--line);color:var(--t3);font-size:12px;display:flex;gap:8px;align-items:center}
+.live{width:6px;height:6px;border-radius:3px;background:#4b9e6e}
+
+/* список */
+.list{display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--card);min-width:0}
+.bar{height:56px;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--line)}
+.bar h1{font-size:16px;font-weight:600}
+.bar .sub{color:var(--t3)}
+.bar .tabs{margin-left:auto;display:flex;gap:4px}
+.bar .tabs span{height:28px;padding:0 10px;border-radius:6px;display:flex;align-items:center;color:var(--t2)}
+.bar .tabs span.on{background:var(--raised);color:var(--t1)}
+.cmd{margin:12px 20px 4px;border-radius:10px;box-shadow:0 0 0 1px var(--line2),0 1px 2px rgba(0,0,0,.04);background:var(--card)}
+.cmd .in{height:40px;display:flex;align-items:center;gap:10px;padding:0 12px}
+.cmd .in .i{color:var(--t3)}
+.cmd .in .txt{flex:1}
+.cmd .in .caret{display:inline-block;width:1px;height:16px;background:var(--t1);vertical-align:-3px;margin-left:1px}
+.cmd .parse{display:flex;gap:6px;padding:0 12px 10px 38px;flex-wrap:wrap}
+.tag{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:5px;background:var(--bg);box-shadow:0 0 0 1px var(--line);color:var(--t2);font-size:12px}
+.tag .i{width:12px;height:12px;color:var(--t3)}
+.tag.acc{background:var(--ember-soft);box-shadow:none;color:var(--ember-ink)}
+.tag.acc .i{color:var(--ember-ink)}
+.kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:4px;background:var(--card);box-shadow:0 0 0 1px var(--line2),0 1px 0 var(--line2);font:500 11px/1 "IBM Plex Mono",monospace;color:var(--t2)}
+
+.cols{display:grid;grid-template-columns:24px 1fr 128px 92px 64px;column-gap:12px;align-items:center}
+.thead{padding:16px 20px 6px;color:var(--t3);font-size:12px}
+.grp{padding:16px 20px 6px;font-size:12px;color:var(--t2);font-weight:500;display:flex;gap:8px}
+.grp .c{color:var(--t3);font-weight:400}
+.grp.late{color:var(--late)}
+.r{height:36px;padding:0 20px;border-top:1px solid var(--line)}
+.r:hover{background:rgba(20,20,19,.02)}
+.r.on{background:var(--sel);box-shadow:inset 2px 0 0 var(--ember)}
+.chk{width:16px;height:16px;border-radius:8px;border:1.5px solid #b5b5b0}
+.r .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+.r .who{display:flex;align-items:center;gap:6px;color:var(--t2);white-space:nowrap;overflow:hidden}
+.av{width:18px;height:18px;border-radius:9px;background:var(--raised);color:var(--t2);font-size:9px;font-weight:500;display:grid;place-items:center;flex:none}
+.r .src{display:flex;align-items:center;gap:6px;color:var(--t3)}
+.r .src .i{width:14px;height:14px}
+.r .due{text-align:right;color:var(--t2)}
+.r .due.late{color:var(--late)}
+.r .due.acc{color:var(--ember-ink)}
+.fl{width:9px;height:11px;flex:none}
+.listfoot{margin-top:auto;height:40px;border-top:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 20px;color:var(--t3);font-size:12px}
+.listfoot span{display:flex;align-items:center;gap:6px}
+
+/* карточка */
+.insp{background:var(--bg);overflow:auto}
+.insp .top{height:56px;display:flex;align-items:center;gap:8px;padding:0 24px;border-bottom:1px solid var(--line);color:var(--t3)}
+.insp .top .act{margin-left:auto;display:flex;gap:8px}
+.btn{height:28px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:6px;background:var(--card);box-shadow:0 0 0 1px var(--line2);color:var(--t1);font-size:12px}
+.btn.pri{background:var(--t1);color:#fff;box-shadow:none}
+.btn .kbd{height:16px;min-width:16px;font-size:10px}
+.btn.pri .kbd{background:rgba(255,255,255,.14);box-shadow:none;color:#fff}
+.insp .body{padding:24px}
+.insp h2{font-size:20px;line-height:28px;font-weight:500}
+.fields{display:grid;grid-template-columns:112px 1fr;row-gap:10px;margin:20px 0 24px;font-size:13px}
+.fields dt{color:var(--t3)}
+.fields dd{display:flex;align-items:center;gap:8px}
+.fields dd .i{width:14px;height:14px;color:var(--t3)}
+.fields .acc{color:var(--ember-ink)}
+.h3{font-size:12px;color:var(--t3);margin:0 0 8px}
+.quote{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--line);padding:16px;position:relative;margin-bottom:24px}
+.quote:before{content:"";position:absolute;left:0;top:16px;bottom:16px;width:2px;background:var(--ember);border-radius:1px}
+.quote .ctx{color:var(--t3);font-size:12px;margin-bottom:8px}
+.quote .line{display:grid;grid-template-columns:56px 1fr;gap:8px;padding:4px 0}
+.quote .line .who{color:var(--t3)}
+.quote .line.key{color:var(--t1)}
+.quote .line.key .txt{background:linear-gradient(transparent 62%,#ffe2c4 62%)}
+.quote .line .txt{color:var(--t2)}
+.quote .line.key .txt{color:var(--t1)}
+.quote .open{margin-top:12px;display:flex;gap:6px;align-items:center;color:var(--ember-ink);font-size:12px}
+.hist{position:relative;margin-bottom:24px}
+.hist .e{display:grid;grid-template-columns:16px 88px 1fr;column-gap:8px;padding:6px 0;color:var(--t2)}
+.hist .e .d{width:7px;height:7px;border-radius:4px;background:#c5c5c0;margin:6px 0 0 4px}
+.hist .e.cur .d{background:var(--ember)}
+.hist .e .w{color:var(--t3)}
+.hist:before{content:"";position:absolute;left:7px;top:16px;bottom:16px;width:1px;background:var(--line2)}
+.rel{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--line)}
+.rel .x{display:grid;grid-template-columns:18px 1fr auto;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
+.rel .x:first-child{border-top:0}
+.rel .x .i{width:14px;height:14px;color:var(--t3)}
+.rel .x .m{color:var(--t3)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="cal" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="box" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="mail" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+  <symbol id="video" viewBox="0 0 24 24"><path d="m16 13 5.22 3.48a.5.5 0 0 0 .78-.42V7.87a.5.5 0 0 0-.75-.43L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+  <symbol id="msg" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M17 7 7 17M16 17H7V8"/></symbol>
+  <symbol id="doc" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 13H8M16 17H8"/></symbol>
+  <symbol id="flame" viewBox="0 0 10 12"><path d="M5 0c.9 2.2-.1 3.4 1.6 4.7.8-.8 1.1-1.9 1-2.7C9.6 3.8 10.6 6.400 10.5 8.8 10.4 11 8.400 12 5.100 12 2.100 12 .1 11 0 8.400-.2 6.6.8 5.200 1.900 4.200c-.1 1.300.3 2 .9 2.300C2.600 3.700 4 2.600 5 0Z" fill="#F58A2B" stroke="none"/></symbol>
+</svg>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="hist" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></symbol>
+  <symbol id="list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+</svg>
+
+<div class="app">
+  <aside class="side">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="brand"><img src="../маскот/огонёк/огонёк-круг-64.png" alt=""><b>Огонёк</b></div>
+    <nav class="nav">
+      <a href="#"><svg class="i"><use href="#inbox"/></svg>Входящие<span class="n mono hot">3</span></a>
+      <a href="#" class="on"><svg class="i"><use href="#sun"/></svg>Сегодня<span class="n mono">7</span></a>
+      <a href="#"><svg class="i"><use href="#cal"/></svg>Предстоящие<span class="n mono">14</span></a>
+      <a href="#"><svg class="i"><use href="#box"/></svg>Когда-нибудь<span class="n mono">9</span></a>
+      <a href="#"><svg class="i"><use href="#check"/></svg>Журнал</a>
+    </nav>
+    <div class="sec">Обещания</div>
+    <nav class="nav">
+      <a href="#"><svg class="i"><use href="#up"/></svg>Я должен<span class="n mono">6</span></a>
+      <a href="#"><svg class="i"><use href="#down"/></svg>Мне должны<span class="n mono">5</span></a>
+      <a href="#"><svg class="i"><use href="#user"/></svg>Люди<span class="n mono">23</span></a>
+    </nav>
+    <div class="sec">Списки</div>
+    <nav class="nav">
+      <a href="#"><svg class="i"><use href="#folder"/></svg>Линия 2027<span class="n mono">5</span></a>
+      <a href="#"><svg class="i"><use href="#folder"/></svg>Пилот ассистента<span class="n mono">3</span></a>
+      <a href="#"><svg class="i"><use href="#folder"/></svg>Работа<span class="n mono">12</span></a>
+      <a href="#"><svg class="i"><use href="#folder"/></svg>Личное<span class="n mono">4</span></a>
+    </nav>
+    <div class="foot"><span class="live"></span>Разобрал почту в 10:02</div>
+  </aside>
+
+  <section class="list">
+    <div class="bar"><h1>Сегодня</h1><span class="sub">вт, 1 декабря</span>
+      <div class="tabs"><span class="on">Все</span><span>Я должен</span><span>Мне должны</span></div></div>
+    <div class="cmd">
+      <div class="in"><svg class="i"><use href="#plus"/></svg><span class="txt">завтра в 9 обсудить с Зуевым загрузку линии<span class="caret"></span></span><span class="kbd">↵</span></div>
+      <div class="parse"><span class="tag acc"><svg class="i"><use href="#clock"/></svg>Завтра, 09:00</span><span class="tag"><span class="av" style="width:14px;height:14px;font-size:8px">МЗ</span>Михаил Зуев</span><span class="tag"><svg class="i"><use href="#folder"/></svg>Линия 2027</span><span class="tag"><svg class="i"><use href="#cal"/></svg>до встречи 2.12 в 10:00</span></div>
+    </div>
+
+    <div class="thead cols"><span></span><span>Задача</span><span>Кому или от кого</span><span>Откуда</span><span style="text-align:right">Срок</span></div>
+
+    <div class="grp late">Просрочено <span class="c mono">2</span></div>
+    <div class="r cols"><span class="chk"></span><span class="t"><svg class="fl"><use href="#flame"/></svg>Согласовать регламент контроля поручений</span><span class="who"><span class="av">КН</span>Канцелярия</span><span class="src"><svg class="i"><use href="#mail"/></svg>письмо</span><span class="due late mono">−2 дн</span></div>
+    <div class="r cols"><span class="chk"></span><span class="t"><svg class="fl"><use href="#flame"/></svg>Список руководителей для пилота</span><span class="who"><span class="av">ПО</span>Павел Орлов</span><span class="src"><svg class="i"><use href="#msg"/></svg>Telegram</span><span class="due late mono">−1 дн</span></div>
+
+    <div class="grp">Сегодня <span class="c mono">4</span></div>
+    <div class="r cols on"><span class="chk"></span><span class="t"><svg class="fl"><use href="#flame"/></svg>Расчёт окупаемости линии</span><span class="who"><span class="av">ИС</span>Ирина Соколова</span><span class="src"><svg class="i"><use href="#video"/></svg>штаб</span><span class="due acc mono">10:45</span></div>
+    <div class="r cols"><span class="chk"></span><span class="t"><svg class="fl"><use href="#flame"/></svg>Ответить по выбору поставщика</span><span class="who"><span class="av">ЕГ</span>Елена Громова</span><span class="src"><svg class="i"><use href="#mail"/></svg>письмо</span><span class="due mono">сегодня</span></div>
+    <div class="r cols"><span class="chk"></span><span class="t"><svg class="fl"><use href="#flame"/></svg>Слайды для защиты бюджета 2027</span><span class="who" style="color:var(--t3)">себе</span><span class="src"><svg class="i"><use href="#video"/></svg>планёрка</span><span class="due mono">сегодня</span></div>
+    <div class="r cols"><span class="chk"></span><span class="t">Служебная записка о командировке в Казань</span><span class="who" style="color:var(--t3)">себе</span><span class="src"><svg class="i"><use href="#list"/></svg>вручную</span><span class="due mono">сегодня</span></div>
+
+    <div class="grp">Мне должны сегодня <span class="c mono">2</span></div>
+    <div class="r cols"><svg class="i" style="width:14px;height:14px;color:var(--t3);margin-left:1px"><use href="#down"/></svg><span class="t"><svg class="fl"><use href="#flame"/></svg>КП по оборудованию</span><span class="who"><span class="av">КВ</span>Кирилл Воронов</span><span class="src"><svg class="i"><use href="#video"/></svg>созвон</span><span class="due late mono">−1 дн</span></div>
+    <div class="r cols"><svg class="i" style="width:14px;height:14px;color:var(--t3);margin-left:1px"><use href="#down"/></svg><span class="t"><svg class="fl"><use href="#flame"/></svg>Прогноз загрузки линии на I квартал</span><span class="who"><span class="av">МЗ</span>Михаил Зуев</span><span class="src"><svg class="i"><use href="#video"/></svg>штаб</span><span class="due mono">2.12</span></div>
+
+    <div class="grp">Вечер <span class="c mono">1</span></div>
+    <div class="r cols"><span class="chk"></span><span class="t">Проект положения о премировании</span><span class="who" style="color:var(--t3)">себе</span><span class="src"><svg class="i"><use href="#doc"/></svg>документ</span><span class="due mono">вечер</span></div>
+
+    <div class="listfoot"><span><span class="kbd">␣</span>готово</span><span><span class="kbd">T</span>на сегодня</span><span><span class="kbd">⇧ →</span>перенести</span><span><span class="kbd">⌘K</span>найти или спросить</span></div>
+  </section>
+
+  <aside class="insp">
+    <div class="top"><svg class="i" style="width:14px;height:14px"><use href="#folder"/></svg>Линия 2027
+      <div class="act"><span class="btn">Перенести <span class="kbd">⇧→</span></span><span class="btn pri">Готово <span class="kbd">␣</span></span></div></div>
+    <div class="body">
+      <h2>Отправить Ирине Соколовой расчёт окупаемости линии</h2>
+      <dl class="fields">
+        <dt>Срок</dt><dd class="acc mono">сегодня, 10:45</dd>
+        <dt>Обещано</dt><dd><span class="av">ИС</span>Ирине Соколовой, финансовый директор</dd>
+        <dt>Зачем к сроку</dt><dd><svg class="i"><use href="#cal"/></svg>встреча с ней в 11:00, бюджет линии</dd>
+        <dt>Где лежит</dt><dd><svg class="i"><use href="#list"/></svg>Напоминания, список «Работа»</dd>
+      </dl>
+
+      <div class="h3">Откуда задача</div>
+      <div class="quote">
+        <div class="ctx">Штаб «Запуск новой линии», 30.11, 10:00–11:10, расшифровка</div>
+        <div class="line"><span class="who mono">10:38</span><span class="txt">Михаил: прогноз загрузки дам к среде, раньше не успею.</span></div>
+        <div class="line key"><span class="who mono">10:40</span><span class="txt">Ирина: без расчёта окупаемости в бюджет 2027 года линию не включу.</span></div>
+        <div class="line"><span class="who mono">10:41</span><span class="txt">Вы: расчёт пришлю до нашей встречи во вторник.</span></div>
+        <div class="open"><svg class="i" style="width:14px;height:14px"><use href="#doc"/></svg>Открыть протокол</div>
+      </div>
+
+      <div class="h3">История</div>
+      <div class="hist">
+        <div class="e"><span class="d"></span><span class="w mono">30.11 18:04</span><span>Записал из протокола штаба</span></div>
+        <div class="e"><span class="d"></span><span class="w mono">01.12 07:30</span><span>Поставил первым в утреннем брифинге</span></div>
+        <div class="e cur"><span class="d"></span><span class="w mono">01.12 10:15</span><span>Напомню за 30 минут до срока</span></div>
+      </div>
+
+      <div class="h3">С Ириной Соколовой</div>
+      <div class="rel">
+        <div class="x"><svg class="i"><use href="#down"/></svg><span>Вариант бюджета без линии</span><span class="m mono">3.12</span></div>
+        <div class="x"><svg class="i"><use href="#cal"/></svg><span>Встреча: бюджет линии</span><span class="m mono">сегодня 11:00</span></div>
+        <div class="x"><svg class="i"><use href="#mail"/></svg><span>Последнее письмо: «Бюджет 2027, версия 3»</span><span class="m mono">28.11</span></div>
+      </div>
+    </div>
+  </aside>
+</div>
+</body>
+</html>

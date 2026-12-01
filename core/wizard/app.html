@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Огонёк</title>
+<link rel="icon" href="/ogonyok.svg">
+<style>
+:root{
+  --bg:#f7f7f6; --side:#efefed; --card:#fff; --raised:#ececea; --sel:#fff6ee; --hover:rgba(20,20,19,.03);
+  --line:rgba(20,20,19,.08); --line2:rgba(20,20,19,.14);
+  --t1:#161615; --t2:#52524f; --t3:#74746f;
+  --ember:#F58A2B; --ember-ink:#A8530F; --ember-soft:#fdf1e6; --late:#c2372f; --ok:#2f7d55;
+  --meet:#e9e8e4; --meet-key:#26262a;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font:400 13px/20px var(--sans);color:var(--t1);background:var(--bg);-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:12px}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.fl{width:9px;height:11px;flex:none}
+.app{display:grid;grid-template-columns:224px minmax(520px,1fr) 440px;height:100vh}
+.app.day{grid-template-columns:224px minmax(520px,1fr) 400px}
+
+/* боковая панель */
+.side{background:var(--side);border-right:1px solid var(--line);padding:16px 8px 12px;display:flex;flex-direction:column;overflow:auto}
+.brand{display:flex;align-items:center;gap:8px;padding:0 8px 16px}
+.brand img{width:20px;height:20px}.brand b{font-weight:600;font-size:14px}
+.nav button{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 8px;border-radius:6px;color:var(--t1);margin-bottom:2px;text-align:left;transition:background-color .15s var(--ease)}
+.nav button:hover{background:rgba(20,20,19,.04)}
+.nav button .i{color:var(--t3);width:15px;height:15px}
+.nav button.on{background:var(--card);box-shadow:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.04)}
+.nav button.on .i{color:var(--ember)}
+.nav button .n{margin-left:auto;color:var(--t3)}
+.nav button .n.hot{color:var(--ember-ink)}
+.nav button .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sec{font-size:12px;color:var(--t3);padding:20px 8px 6px}
+.side .foot{margin-top:auto;padding:12px 8px 0;border-top:1px solid var(--line);color:var(--t3);font-size:12px;display:grid;gap:8px}
+.side .foot .st{display:flex;gap:8px;align-items:center}
+.dot{width:6px;height:6px;border-radius:3px;background:#4b9e6e;flex:none}
+.dot.warn{background:var(--ember)}.dot.bad{background:var(--late)}
+.side .foot a{color:var(--t2);text-decoration:none;display:flex;gap:8px;align-items:center}
+.side .foot a:hover{color:var(--t1)}
+
+/* список */
+.list{display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--card);min-width:0;min-height:0}
+.bar{height:56px;flex:none;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--line)}
+.bar h1{font-size:16px;font-weight:600;white-space:nowrap}
+.bar .sub{color:var(--t3);white-space:nowrap}
+.bar .tabs{margin-left:auto;display:flex;gap:4px}
+.bar .tabs button{height:28px;padding:0 10px;border-radius:6px;color:var(--t2)}
+.bar .tabs button.on{background:var(--raised);color:var(--t1)}
+.cmd{flex:none;margin:12px 20px 4px;border-radius:10px;box-shadow:0 0 0 1px var(--line2),0 1px 2px rgba(0,0,0,.04);background:var(--card);transition:box-shadow .15s var(--ease)}
+.cmd:focus-within{box-shadow:0 0 0 1px rgba(245,138,43,.6),0 0 0 4px rgba(245,138,43,.12)}
+.cmd .in{height:40px;display:flex;align-items:center;gap:10px;padding:0 12px}
+.cmd .in .i{color:var(--t3)}
+.cmd input{flex:1;border:0;outline:0;background:none;font-size:13px}
+.cmd input::placeholder{color:var(--t3)}
+.cmd .parse{display:flex;gap:6px;padding:0 12px 10px 38px;flex-wrap:wrap}
+.cmd .parse:empty{display:none}
+.tag{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:5px;background:var(--bg);box-shadow:0 0 0 1px var(--line);color:var(--t2);font-size:12px;white-space:nowrap}
+.tag .i{width:12px;height:12px;color:var(--t3)}
+.tag.acc{background:var(--ember-soft);box-shadow:none;color:var(--ember-ink)}
+.tag.acc .i{color:var(--ember-ink)}
+.kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:4px;background:var(--card);box-shadow:0 0 0 1px var(--line2),0 1px 0 var(--line2);font:500 11px/1 var(--mono);color:var(--t2)}
+.scroll{flex:1;overflow:auto;padding-bottom:24px;min-height:0}
+.cols{display:grid;grid-template-columns:24px minmax(0,1fr) 140px 100px 72px;column-gap:12px;align-items:center}
+.thead{padding:12px 20px 6px;color:var(--t3);font-size:12px}
+.grp{padding:16px 20px 6px;font-size:12px;color:var(--t2);font-weight:500;display:flex;gap:8px;align-items:baseline}
+.grp .c{color:var(--t3);font-weight:400}
+.grp.late{color:var(--late)}
+.grp .meets{margin-left:auto;font-weight:400;color:var(--t3);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:60%}
+.r{min-height:36px;padding:0 20px;border-top:1px solid var(--line);cursor:default;transition:background-color .12s var(--ease),opacity .3s var(--ease)}
+.r:hover{background:var(--hover)}
+.r.on{background:var(--sel);box-shadow:inset 2px 0 0 var(--ember)}
+.r.gone{opacity:.35}
+.chk{width:16px;height:16px;border-radius:8px;border:1.5px solid #b5b5b0;display:grid;place-items:center;transition:background-color .15s var(--ease),border-color .15s var(--ease)}
+.chk:hover{border-color:var(--t2)}
+.chk.done{background:var(--t1);border-color:var(--t1)}
+.chk.done:after{content:"";width:7px;height:4px;border:1.5px solid #fff;border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
+.wait{width:16px;height:16px;display:grid;place-items:center;color:var(--t3)}
+.r .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px;padding:8px 0}
+.r .t span{overflow:hidden;text-overflow:ellipsis}
+.r .who{display:flex;align-items:center;gap:6px;color:var(--t2);white-space:nowrap;overflow:hidden}
+.r .who span{overflow:hidden;text-overflow:ellipsis}
+.r .who.self{color:var(--t3)}
+.av{width:18px;height:18px;border-radius:9px;background:var(--raised);color:var(--t2);font-size:9px;font-weight:500;display:grid;place-items:center;flex:none;letter-spacing:0}
+.r .src{display:flex;align-items:center;gap:6px;color:var(--t3);white-space:nowrap;overflow:hidden}
+.r .src .i{width:14px;height:14px}
+.r .due{text-align:right;color:var(--t2);white-space:nowrap}
+.r .due.late{color:var(--late)}.r .due.acc{color:var(--ember-ink)}.r .due.mute{color:var(--t3)}
+.empty{padding:64px 20px;text-align:center;color:var(--t3)}
+.empty b{display:block;color:var(--t2);font-weight:500;font-size:14px;margin-bottom:4px}
+.listfoot{flex:none;height:40px;border-top:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 20px;color:var(--t3);font-size:12px;overflow:hidden;white-space:nowrap}
+.listfoot span{display:flex;align-items:center;gap:6px}
+.banner{margin:8px 20px 0;padding:8px 12px;border-radius:8px;background:var(--ember-soft);color:var(--ember-ink);font-size:12px}
+.appr{display:grid;grid-template-columns:24px 1fr auto;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid var(--line)}
+.appr .acts{display:flex;gap:8px}
+
+/* карточка */
+.insp{background:var(--bg);overflow:auto;min-width:0}
+.insp .top{height:56px;display:flex;align-items:center;gap:8px;padding:0 24px;border-bottom:1px solid var(--line);color:var(--t3);position:sticky;top:0;background:var(--bg);z-index:2}
+.insp .top .act{margin-left:auto;display:flex;gap:8px;position:relative}
+.btn{height:28px;padding:0 10px;border-radius:6px;display:inline-flex;align-items:center;gap:6px;background:var(--card);box-shadow:0 0 0 1px var(--line2);color:var(--t1);font-size:12px;white-space:nowrap;transition:background-color .15s var(--ease)}
+.btn:hover{background:#fafaf9}
+.btn.pri{background:var(--t1);color:#fff;box-shadow:none}
+.btn.pri:hover{background:#2a2a28}
+.btn .kbd{height:16px;min-width:16px;font-size:10px}
+.btn.pri .kbd{background:rgba(255,255,255,.14);box-shadow:none;color:#fff}
+.menu{position:absolute;top:34px;right:0;min-width:200px;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--line2),0 8px 24px rgba(0,0,0,.08);padding:4px;z-index:5;animation:pop .16s var(--ease)}
+@keyframes pop{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.menu button{display:flex;width:100%;height:30px;align-items:center;gap:8px;padding:0 10px;border-radius:6px;text-align:left;color:var(--t1)}
+.menu button:hover{background:var(--raised)}
+.menu button .mono{margin-left:auto;color:var(--t3)}
+.menu .sep{height:1px;background:var(--line);margin:4px 0}
+.menu input{width:100%;height:30px;border:0;border-radius:6px;background:var(--bg);padding:0 8px;box-shadow:0 0 0 1px var(--line)}
+.insp .body{padding:24px}
+.insp h2{font-size:20px;line-height:28px;font-weight:500;outline:0;border-radius:6px;margin:0 -6px;padding:0 6px}
+.insp h2:focus{background:var(--card);box-shadow:0 0 0 1px var(--line2)}
+.fields{display:grid;grid-template-columns:112px minmax(0,1fr);row-gap:10px;margin:20px 0 24px;font-size:13px}
+.fields dt{color:var(--t3);padding-top:2px}
+.fields dd{display:flex;align-items:center;gap:8px;min-width:0}
+.fields dd .i{width:14px;height:14px;color:var(--t3)}
+.fields .acc{color:var(--ember-ink)}.fields .late{color:var(--late)}
+.fields select,.fields input{height:26px;border:0;border-radius:6px;background:transparent;padding:0 6px;margin-left:-6px;outline:0;max-width:100%}
+.fields select:hover,.fields input:hover{background:var(--card);box-shadow:0 0 0 1px var(--line)}
+.h3{font-size:12px;color:var(--t3);margin:0 0 8px;display:flex;justify-content:space-between}
+.quote{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--line);padding:16px 16px 16px 18px;position:relative;margin-bottom:24px}
+.quote:before{content:"";position:absolute;left:0;top:16px;bottom:16px;width:2px;background:var(--ember);border-radius:1px}
+.quote .ctx{color:var(--t3);font-size:12px;margin-bottom:8px;display:flex;gap:6px;align-items:center}
+.quote .ctx .i{width:13px;height:13px}
+.quote .line{padding:3px 0;color:var(--t2)}
+.quote .line.key{color:var(--t1)}
+.quote .line.key span{background:linear-gradient(transparent 62%,#ffe2c4 62%)}
+.quote .txt{white-space:pre-wrap;color:var(--t2)}
+.quote .open{margin-top:12px;display:inline-flex;gap:6px;align-items:center;color:var(--ember-ink);font-size:12px}
+.quote .open:hover{text-decoration:underline}
+.hist{position:relative;margin-bottom:24px}
+.hist .e{display:grid;grid-template-columns:16px 92px 1fr;column-gap:8px;padding:5px 0;color:var(--t2)}
+.hist .e .d{width:7px;height:7px;border-radius:4px;background:#c5c5c0;margin:6px 0 0 4px;position:relative;z-index:1}
+.hist .e.cur .d{background:var(--ember)}
+.hist .e .w{color:var(--t3)}
+.hist:before{content:"";position:absolute;left:7px;top:14px;bottom:14px;width:1px;background:var(--line2)}
+.rel{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--line);margin-bottom:24px}
+.rel .x{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 14px;border-top:1px solid var(--line)}
+.rel .x:first-child{border-top:0}
+.rel .x .i{width:14px;height:14px;color:var(--t3)}
+.rel .x .m{color:var(--t3)}
+.rel .x span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nosel{height:100%;display:grid;place-items:center;color:var(--t3);text-align:center;padding:24px}
+.nosel .big{font-size:14px;color:var(--t2);margin-bottom:12px}
+.keys{display:grid;grid-template-columns:auto auto;gap:8px 12px;justify-content:center;align-items:center;font-size:12px;text-align:left}
+
+/* день */
+.dayv{display:flex;flex-direction:column;min-height:0;background:var(--card);border-right:1px solid var(--line)}
+.dhead{flex:none;display:flex;align-items:center;gap:12px;padding:0 20px;height:56px;border-bottom:1px solid var(--line)}
+.dhead h1{font-size:16px;font-weight:600}
+.dhead .sub{color:var(--t3)}
+.dhead .sw{margin-left:auto;display:flex;gap:4px}
+.dhead .sw button{height:28px;min-width:28px;padding:0 10px;border-radius:6px;color:var(--t2)}
+.dhead .sw button.on{background:var(--raised);color:var(--t1)}
+.grid{position:relative;flex:1;overflow:auto;padding:16px 24px 24px 84px}
+.hours{position:absolute;left:24px;right:24px;top:16px}
+.hours div{border-top:1px solid var(--line);position:relative}
+.hours div span{position:absolute;left:0;top:-9px;color:var(--t3);background:var(--card);padding-right:8px}
+.lane{position:relative}
+.lane.drop{background:repeating-linear-gradient(0deg,transparent,transparent 15px,rgba(245,138,43,.05) 15px,rgba(245,138,43,.05) 16px)}
+.ev{position:absolute;left:0;border-radius:8px;padding:5px 10px;overflow:hidden}
+.ev .tt{font-weight:500;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev .mm{font-size:12px;color:var(--t3);line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meet{background:var(--meet);right:39%}
+.meet.past{opacity:.5}
+.meet.key{background:var(--meet-key);color:#f4f3ef}.meet.key .mm{color:#b8b6ae}
+.task{right:0;width:37%;background:var(--card);box-shadow:0 0 0 1px var(--line2),0 1px 2px rgba(0,0,0,.05);display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:8px;padding:5px 10px;cursor:grab}
+.task.on{box-shadow:0 0 0 1.5px var(--ember)}
+.task.agent{background:var(--ember-soft);box-shadow:0 0 0 1px rgba(245,138,43,.45)}
+.task .chk{width:14px;height:14px;margin-top:2px}
+.task .tt{font-weight:400}
+.now{position:absolute;left:-12px;right:0;height:0;border-top:2px solid var(--ember);z-index:3;pointer-events:none}
+.now:before{content:"";position:absolute;left:-4px;top:-5px;width:8px;height:8px;border-radius:4px;background:var(--ember)}
+.now span{position:absolute;left:-56px;top:-10px;padding:0 8px 0 12px;background:var(--card);color:var(--ember-ink);font-weight:500}
+.dl{position:absolute;left:0;right:0;z-index:2;height:0;border-top:1px dashed var(--late);pointer-events:none}
+.dl span{position:absolute;right:0;top:-11px;background:var(--card);padding-left:8px;color:var(--late);font-size:12px;display:flex;align-items:center;gap:6px;max-width:70%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.gapw{position:absolute;left:0;right:39%;border-radius:8px;border:1px dashed var(--line2);color:var(--t3);font-size:12px;padding:4px 12px;line-height:16px}
+.right{overflow:auto;padding:20px 20px 24px;background:var(--bg)}
+.right h2{font-size:14px;font-weight:500;display:flex;gap:8px;align-items:baseline;margin-bottom:6px}
+.right h2 .c{color:var(--t3);font-weight:400}
+.legend{display:flex;gap:16px;color:var(--t3);font-size:12px;margin-bottom:10px}
+.legend span{display:flex;gap:4px;align-items:center}
+.pile{background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--line);margin-bottom:28px}
+.pile .x{display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:10px;padding:10px 14px;border-top:1px solid var(--line);align-items:start;cursor:grab}
+.pile .x:first-child{border-top:0}
+.pile .x.on{background:var(--sel)}
+.pile .chk{width:14px;height:14px;margin-top:3px}
+.pile .s{font-size:12px;color:var(--t3);display:flex;align-items:center;gap:6px;margin-top:2px}
+.pile .s .i{width:12px;height:12px}
+.pile .m{color:var(--t3)}.pile .m.late{color:var(--late)}
+.ledger{background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--line)}
+.ledger .p{display:grid;grid-template-columns:28px minmax(0,1fr);column-gap:10px;padding:12px 14px;border-top:1px solid var(--line)}
+.ledger .p:first-child{border-top:0}
+.ledger .av{width:28px;height:28px;border-radius:14px;font-size:11px}
+.ledger .nm{font-weight:500;display:flex;justify-content:space-between;gap:8px}
+.ledger .nm .mono{color:var(--t3);font-weight:400}
+.ledger .ln{display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:6px;font-size:13px;color:var(--t2);margin-top:4px}
+.ledger .ln .i{width:14px;height:14px;margin-top:3px;color:var(--t3)}
+.ledger .ln.mine .i{color:var(--ember-ink)}
+.ledger .ln .d{color:var(--t3)}.ledger .ln .d.late{color:var(--late)}
+
+/* поиск и уведомления */
+.pal{position:fixed;inset:0;background:rgba(20,20,19,.18);display:flex;justify-content:center;padding-top:14vh;z-index:20;animation:fade .16s var(--ease)}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.pal .box{width:620px;max-height:60vh;background:var(--card);border-radius:14px;box-shadow:0 0 0 1px var(--line2),0 24px 64px rgba(0,0,0,.18);display:flex;flex-direction:column;overflow:hidden}
+.pal input{height:52px;border:0;outline:0;padding:0 20px;font-size:15px;border-bottom:1px solid var(--line)}
+.pal .res{overflow:auto;padding:6px}
+.pal .res button{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;padding:8px 12px;border-radius:8px;text-align:left}
+.pal .res button.on,.pal .res button:hover{background:var(--raised)}
+.pal .res .i{width:14px;height:14px;color:var(--t3)}
+.pal .res .m{color:var(--t3)}
+.pal .res span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pal .hd{padding:8px 12px 4px;font-size:12px;color:var(--t3)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--t1);color:#fff;border-radius:10px;padding:0 6px 0 14px;height:40px;display:flex;align-items:center;gap:12px;box-shadow:0 8px 24px rgba(0,0,0,.16);z-index:30;animation:rise .3s var(--ease)}
+@keyframes rise{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+.toast button{height:28px;padding:0 10px;border-radius:6px;color:#fff;background:rgba(255,255,255,.12);display:flex;gap:6px;align-items:center}
+.toast .kbd{background:rgba(255,255,255,.14);box-shadow:none;color:#fff;height:16px;font-size:10px}
+.toast.err{background:var(--late)}
+.load{padding:48px 20px;color:var(--t3);text-align:center}
+:focus-visible{outline:2px solid rgba(245,138,43,.6);outline-offset:1px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="cal" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="day" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M8 13h3M8 17h6"/></symbol>
+  <symbol id="box" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="mail" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+  <symbol id="video" viewBox="0 0 24 24"><path d="m16 13 5.22 3.48a.5.5 0 0 0 .78-.42V7.87a.5.5 0 0 0-.75-.43L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+  <symbol id="msg" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+  <symbol id="mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M17 7 7 17M16 17H7V8"/></symbol>
+  <symbol id="doc" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 13H8M16 17H8"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="hand" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4"/><path d="M21 12c0 4.97-4.03 9-9 9s-9-4.03-9-9 4.03-9 9-9 9 4.03 9 9Z"/></symbol>
+  <symbol id="flame" viewBox="0 0 10 12"><path d="M5 0c.9 2.2-.1 3.4 1.6 4.7.8-.8 1.1-1.9 1-2.7C9.6 3.8 10.6 6.4 10.5 8.8 10.4 11 8.4 12 5.1 12 2.1 12 .1 11 0 8.4-.2 6.6.8 5.2 1.9 4.2c-.1 1.3.3 2 .9 2.3C2.6 3.7 4 2.6 5 0Z" fill="#F58A2B" stroke="none"/></symbol>
+</svg>
+<div class="app" id="app">
+  <aside class="side" id="side"></aside>
+  <section class="list" id="mid"><div class="load">Собираю задачи, встречи и обещания…</div></section>
+  <aside class="insp" id="right"></aside>
+</div>
+<script>
+"use strict";
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ic = (id, cls = "i") => `<svg class="${cls}"><use href="#${id}"/></svg>`;
+const FL = `<svg class="fl"><use href="#flame"/></svg>`;
+async function call(name, body = {}) {
+  const r = await fetch("/api/" + name, {method: "POST", headers: {"Content-Type": "application/json", "X-Brief-Token": TOKEN}, body: JSON.stringify(body)});
+  if (r.status === 403) throw new Error("Окно открыто без ключа: откройте Огонёк заново");
+  return r.json().catch(() => ({error: "Огонёк не ответил"}));
+}
+setInterval(() => call("ping").catch(() => {}), 60000);
+
+// ---------- состояние ----------
+let B = null;                    // ответ ui_board
+let view = localStorage.getItem("o.view") || "today";
+let tab = "all";                 // все / я должен / мне должны
+let sel = null;                  // id выбранной задачи
+let dayOff = 0;                  // вид «День»: смещение от сегодня
+let undo = null;
+const pend = new Set();          // задачи, которые только что закрыли (ждут подтверждения от Напоминаний)
+
+// ---------- даты ----------
+const MON = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+const WD = ["воскресенье","понедельник","вторник","среда","четверг","пятница","суббота"];
+const WDS = ["вс","пн","вт","ср","чт","пт","сб"];
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const pd = (s) => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
+const addD = (s, n) => { const d = pd(s); d.setDate(d.getDate()+n); return iso(d); };
+const T = () => B ? B.today : iso(new Date());
+const diff = (a, b) => Math.round((pd(a) - pd(b)) / 864e5);
+function human(s) {
+  const n = diff(s, T());
+  if (n === 0) return "сегодня"; if (n === 1) return "завтра"; if (n === -1) return "вчера";
+  const d = pd(s);
+  if (n > 1 && n < 7) return WDS[d.getDay()];
+  return `${d.getDate()}.${String(d.getMonth()+1).padStart(2,"0")}`;
+}
+const dayTitle = (s) => { const d = pd(s); return `${WD[d.getDay()][0].toUpperCase()+WD[d.getDay()].slice(1)}, ${d.getDate()} ${MON[d.getMonth()]}`; };
+const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
+const ini = (n) => (n || "").replace(/[^A-Za-zА-Яа-яЁё ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("");
+const hm = (s) => s ? s.slice(11, 16) : "";
+const minutes = (s) => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
+
+// ---------- задачи ----------
+const open = () => (B ? B.tasks : []).filter(t => !pend.has(t.id));
+const byId = (id) => (B ? [...B.tasks, ...B.done] : []).find(t => t.id === id);
+const mine = (t) => !t.waiting;
+// «Седова: серия встреч» при колонке «Ирина Седова» читается как «Серия встреч»
+function bare(t) {
+  const m = t.who && t.title.match(/^([^:]{2,40}):\s+(.+)$/);
+  if (!m || !t.who.toLowerCase().split(" ").some(w => m[1].toLowerCase().split(" ").includes(w))) return t.title;
+  return m[2].charAt(0).toUpperCase() + m[2].slice(1);
+}
+function srcOf(t) {
+  const o = t.origin || {}, p = t.promise && t.promise.source || {};
+  const k = o.kind !== "note" ? o.kind : ({созвон:"call",call:"call",письмо:"mail",mail:"mail",tg:"tg",telegram:"tg",бот:"bot",bot:"bot",встреча:"call"}[p.kind] || "");
+  return {call: ["video","созвон"], mail: ["mail","письмо"], tg: ["msg","Telegram"], bot: ["mic","бот"]}[k] || (t.agent ? ["list", t.list.toLowerCase()] : ["list","вручную"]);
+}
+function dueCell(t) {
+  if (t.waiting && !t.due) return ["", "mute"];
+  if (!t.due) return ["", "mute"];
+  const n = diff(t.due, T());
+  if (n < 0) return [`−${-n} дн`, "late"];
+  if (n === 0) return [t.time || "сегодня", t.time ? "acc" : ""];
+  return [human(t.due) + (t.time ? " " + t.time : ""), ""];
+}
+function row(t) {
+  const [d, dc] = dueCell(t), [si, sl] = srcOf(t);
+  const lead = t.waiting ? `<span class="wait">${ic("down")}</span>` : `<button class="chk${t._done ? " done" : ""}" data-done="${esc(t.id)}" title="Готово"></button>`;
+  const who = t.who ? `<span class="who"><span class="av">${esc(ini(t.who))}</span><span>${esc(t.who)}</span></span>` : `<span class="who self"></span>`;
+  return `<div class="r cols${t.id === sel ? " on" : ""}${t._done ? " gone" : ""}" data-id="${esc(t.id)}">${lead}
+    <span class="t">${t.agent ? FL : ""}<span>${esc(bare(t))}</span></span>${who}
+    <span class="src">${ic(si)}<span>${esc(sl)}</span></span><span class="due mono ${dc}">${esc(d)}</span></div>`;
+}
+function filt(ts) { return tab === "mine" ? ts.filter(mine) : tab === "theirs" ? ts.filter(t => t.waiting) : ts; }
+const sortT = (a, b) => (a.due || "9999").localeCompare(b.due || "9999") || (a.time || "99").localeCompare(b.time || "99") || a.title.localeCompare(b.title, "ru");
+
+function groups() {
+  const t0 = T(), ts = filt(open());
+  if (view === "today") {
+    const late = ts.filter(t => t.due && t.due < t0 && !t.waiting).sort(sortT);
+    const tod = ts.filter(t => t.due === t0 && !t.waiting).sort(sortT);
+    const eve = tod.filter(t => t.time && t.time >= "18:00");
+    const owed = ts.filter(t => t.waiting && t.due && t.due <= t0).sort(sortT);
+    return [["Просрочено", late, "late"], ["Сегодня", tod.filter(t => !eve.includes(t))], ["Мне должны к сегодня", owed], ["Вечер", eve]];
+  }
+  if (view === "inbox") return [["Нашёл Огонёк, разберите", ts.filter(t => t.inbox).sort((a, b) => (b.created || "").localeCompare(a.created || ""))]];
+  if (view === "upcoming") {
+    const out = [], up = ts.filter(t => t.due && t.due > t0).sort(sortT), days = {};
+    up.forEach(t => (days[t.due] = days[t.due] || []).push(t));
+    for (let i = 1; i <= 21; i++) { const d = addD(t0, i); const m = (B.meetings || []).filter(e => e.start.slice(0, 10) === d && !e.all_day);
+      if (days[d] || (i <= 3 && m.length)) out.push([dayTitle(d) + (i === 1 ? ", завтра" : ""), days[d] || [], "", m]); }
+    return out;
+  }
+  if (view === "someday") return [["Без срока", ts.filter(t => !t.due).sort(sortT)]];
+  if (view === "mine") return [["Я обещал", ts.filter(t => !t.waiting && t.who).sort(sortT)], ["Остальные мои", ts.filter(t => !t.waiting && !t.who && t.agent).sort(sortT)]];
+  if (view === "theirs") return [["Мне обещали", ts.filter(t => t.waiting).sort(sortT)]];
+  if (view === "log") { const days = {}; (B.done || []).slice().reverse().forEach(t => (days[t.done] = days[t.done] || []).push({...t, _done: true}));
+    return Object.keys(days).sort().reverse().map(d => [dayTitle(d), days[d]]); }
+  if (view.startsWith("list:")) { const l = view.slice(5); return [[l, ts.filter(t => t.list === l).sort(sortT)]]; }
+  if (view.startsWith("who:")) { const w = view.slice(4); return [["Я должен", ts.filter(t => t.who === w && !t.waiting).sort(sortT)], ["Мне должны", ts.filter(t => t.who === w && t.waiting).sort(sortT)]]; }
+  return [];
+}
+const VIEWS = {inbox: ["Входящие", "inbox"], today: ["Сегодня", "sun"], day: ["День", "day"], upcoming: ["Предстоящие", "cal"], someday: ["Без срока", "box"], log: ["Журнал", "check"], mine: ["Я должен", "up"], theirs: ["Мне должны", "down"]};
+
+// ---------- отрисовка ----------
+function renderSide() {
+  const t0 = T(), ts = open();
+  const n = {inbox: ts.filter(t => t.inbox).length + (B.approvals || []).length, today: ts.filter(t => t.due && t.due <= t0 && !t.waiting).length,
+    upcoming: ts.filter(t => t.due && t.due > t0).length, someday: ts.filter(t => !t.due).length, mine: ts.filter(t => !t.waiting && t.who).length, theirs: ts.filter(t => t.waiting).length,
+    day: (B.meetings || []).filter(e => e.start.slice(0, 10) === t0 && !e.all_day).length};
+  const nb = (k) => `<button class="${view === k ? "on" : ""}" data-view="${k}">${ic(VIEWS[k][1])}<span class="lbl">${VIEWS[k][0]}</span>${n[k] ? `<span class="n mono${k === "inbox" ? " hot" : ""}">${n[k]}</span>` : ""}</button>`;
+  const counts = {}; ts.forEach(t => counts[t.list] = (counts[t.list] || 0) + 1);
+  const lists = (B.lists || []).filter(l => counts[l]);
+  const people = {}; ts.forEach(t => { if (t.who) people[t.who] = (people[t.who] || 0) + 1; });
+  const top = Object.entries(people).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const ag = B.agents || [], bad = ag.filter(a => a.state === "сбой" || a.last_ok === false).length;
+  const last = ag.map(a => a.last || "").sort().pop() || "";
+  $("#side").innerHTML = `<div class="brand"><img src="/ogonyok.png" alt=""><b>Огонёк</b></div>
+    <nav class="nav">${["inbox","today","day","upcoming","someday","log"].map(nb).join("")}</nav>
+    <div class="sec">Обещания</div><nav class="nav">${nb("mine")}${nb("theirs")}</nav>
+    ${top.length ? `<div class="sec">Люди</div><nav class="nav">${top.map(([w, c]) => `<button class="${view === "who:" + w ? "on" : ""}" data-view="who:${esc(w)}"><span class="av">${esc(ini(w))}</span><span class="lbl">${esc(w)}</span><span class="n mono">${c}</span></button>`).join("")}</nav>` : ""}
+    ${lists.length ? `<div class="sec">Списки</div><nav class="nav">${lists.map(l => `<button class="${view === "list:" + l ? "on" : ""}" data-view="list:${esc(l)}">${ic("folder")}<span class="lbl">${esc(l)}</span><span class="n mono">${counts[l]}</span></button>`).join("")}</nav>` : ""}
+    <div class="foot"><div class="st"><span class="dot${bad ? " bad" : Object.keys(B.errors || {}).length ? " warn" : ""}"></span>${bad ? `Сбой у ${bad} ${plural(bad, "агента", "агентов", "агентов")}` : last ? `Огонёк работал в ${esc(String(last).slice(11, 16) || last)}` : "Огонёк на связи"}</div>
+    <a href="/settings?t=${encodeURIComponent(TOKEN)}">${ic("gear")}Настройки и доступы</a></div>`;
+}
+
+function renderList() {
+  const gs = groups().filter(g => g[1].length || (g[3] && g[3].length));
+  const head = view.startsWith("list:") ? view.slice(5) : view.startsWith("who:") ? view.slice(4) : VIEWS[view][0];
+  const sub = view === "today" ? dayTitle(T()).toLowerCase() : view.startsWith("who:") ? "что обещали друг другу" : "";
+  const tabs = ["today", "upcoming", "someday", "inbox"].includes(view) || view.startsWith("list:")
+    ? `<div class="tabs">${[["all","Все"],["mine","Я должен"],["theirs","Мне должны"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>` : "";
+  const errs = Object.entries(B.errors || {}).map(([k, v]) => `${({tasks:"Задачи",done:"Журнал",calendar:"Календарь",approvals:"Подтверждения"})[k] || k}: ${esc(v)}`);
+  let body = "";
+  if (view === "inbox" && (B.approvals || []).length) body += `<div class="grp">Ждут вашего согласия <span class="c mono">${B.approvals.length}</span></div>` + B.approvals.map(a =>
+    `<div class="appr"><span class="wait">${ic("hand")}</span><span>${esc(a.what)} <span class="mono" style="color:var(--t3)">№${a.n}</span></span><span class="acts"><button class="btn" data-appr="reject" data-n="${a.n}">Отменить</button><button class="btn pri" data-appr="confirm" data-n="${a.n}">Подтвердить</button></span></div>`).join("");
+  body += gs.map(([title, ts, cls, ms]) => `<div class="grp ${cls || ""}">${esc(title)} <span class="c mono">${ts.length || ""}</span>${ms && ms.length ? `<span class="meets">${ms.slice(0, 3).map(e => `${hm(e.start)} ${esc(e.title)}`).join(" · ")}${ms.length > 3 ? ` +${ms.length - 3}` : ""}</span>` : ""}</div>${ts.map(row).join("")}`).join("");
+  if (!body) body = `<div class="empty"><b>${{inbox: "Всё разобрано", today: "На сегодня всё", log: "Пока пусто"}[view] || "Здесь пусто"}</b>${view === "inbox" ? "Новые задачи из почты, созвонов и чатов появятся здесь" : ""}</div>`;
+  $("#mid").className = "list";
+  $("#mid").innerHTML = `<div class="bar"><h1>${esc(head)}</h1><span class="sub">${esc(sub)}</span>${tabs}</div>
+    ${errs.length ? `<div class="banner">${errs.join("<br>")}</div>` : ""}
+    <div class="cmd"><div class="in">${ic("plus")}<input id="q" placeholder="Новая задача: «завтра в 9 обсудить с Зуевым загрузку линии»" autocomplete="off"><span class="kbd">↵</span></div><div class="parse" id="parse"></div></div>
+    <div class="thead cols"><span></span><span>Задача</span><span>Кому или от кого</span><span>Откуда</span><span style="text-align:right">Срок</span></div>
+    <div class="scroll" id="rows">${body}</div>
+    <div class="listfoot"><span><span class="kbd">␣</span>готово</span><span><span class="kbd">T</span>на сегодня</span><span><span class="kbd">⇧→</span>на завтра</span><span><span class="kbd">⌘K</span>поиск</span><span><span class="kbd">N</span>новая</span></div>`;
+  const q = $("#q");
+  q.oninput = () => showParse(q.value);
+  q.onkeydown = (e) => { if (e.key === "Enter" && q.value.trim()) { e.preventDefault(); quickAdd(q.value); } if (e.key === "Escape") { q.value = ""; showParse(""); q.blur(); } };
+}
+
+function visible() { return [...document.querySelectorAll("#rows .r, .pile .x, .lane .task")].map(e => e.dataset.id).filter(Boolean); }
+
+async function renderInsp() {
+  const R = $("#right");
+  const t = sel && byId(sel);
+  if (!t) { if (view === "day") return renderDayRight(); R.innerHTML = `<div class="nosel"><div><div class="big">Выберите задачу</div><div class="keys"><span class="kbd">↑ ↓</span><span>переход</span><span class="kbd">␣</span><span>готово</span><span class="kbd">T</span><span>на сегодня</span><span class="kbd">⇧→</span><span>на завтра</span><span class="kbd">⌘K</span><span>найти</span></div></div></div>`; return; }
+  const p = t.promise, [d, dc] = dueCell(t);
+  const listOpts = [...new Set([...(B.lists || []), t.list])].map(l => `<option${l === t.list ? " selected" : ""}>${esc(l)}</option>`).join("");
+  const rel = related(t);
+  const hist = [];
+  if (t.created) hist.push([t.created.replace("T", " ").slice(5).replace(/^(\d\d)-(\d\d)/, "$2.$1"), t.agent ? `Записал Огонёк в список «${t.list}»` : `Добавлена в «${t.list}»`]);
+  (p && p.history || []).forEach(h => hist.push([String(h[0]).replace("T", " ").slice(5).replace(/^(\d\d)-(\d\d)/, "$2.$1"), h[1]]));
+  if (t.due && !t._done) hist.push([d && dc !== "late" ? human(t.due) + (t.time ? " " + t.time : "") : "сейчас", dc === "late" ? `Просрочено на ${-diff(t.due, T())} ${plural(-diff(t.due, T()), "день", "дня", "дней")}` : "Срок"]);
+  R.innerHTML = `<div class="top">${ic("folder")}<span>${esc(t.list)}</span><div class="act">
+      ${t._done ? `<button class="btn" data-act="undo">Вернуть</button>` : `<button class="btn" data-act="move">Перенести <span class="kbd">⇧→</span></button><button class="btn pri" data-act="done">${t.waiting ? "Получено" : "Готово"} <span class="kbd">␣</span></button>`}</div></div>
+    <div class="body"><h2 contenteditable="${B.can_update ? "plaintext-only" : "false"}" spellcheck="false" id="ttl">${esc(t.title)}</h2>
+    <dl class="fields">
+      <dt>Срок</dt><dd class="${dc} mono"><input type="date" id="fdue" value="${esc(t.due)}"${B.can_update ? "" : " disabled"}><input type="time" id="ftime" value="${esc(t.time)}" style="width:88px"${B.can_update ? "" : " disabled"}></dd>
+      ${t.who ? `<dt>${t.waiting ? "Обещал" : "Обещано"}</dt><dd><span class="av">${esc(ini(t.who))}</span>${esc(t.who)}${t.waiting ? ", вам" : ""}</dd>` : ""}
+      ${rel.meet ? `<dt>Встреча</dt><dd>${ic("cal")}<span>${esc(human(rel.meet.start.slice(0, 10)))} в ${hm(rel.meet.start)}, ${esc(rel.meet.title)}</span></dd>` : ""}
+      <dt>Где лежит</dt><dd>${ic("list")}<select id="flist"${B.can_update ? "" : " disabled"}>${listOpts}</select></dd>
+    </dl>
+    <div id="orig"><div class="h3">Откуда задача</div><div class="quote"><div class="ctx">Ищу источник…</div></div></div>
+    ${hist.length ? `<div class="h3">История</div><div class="hist">${hist.map((h, i) => `<div class="e${i === hist.length - 1 ? " cur" : ""}"><span class="d"></span><span class="w mono">${esc(h[0])}</span><span>${esc(h[1])}</span></div>`).join("")}</div>` : ""}
+    ${rel.items.length ? `<div class="h3">${t.who ? esc(t.who) + ": ещё" : "Рядом"}</div><div class="rel">${rel.items.map(x => `<div class="x"${x.id ? ` data-id="${esc(x.id)}"` : ""}>${ic(x.i)}<span>${esc(x.t)}</span><span class="m mono">${esc(x.m)}</span></div>`).join("")}</div>` : ""}
+    </div>`;
+  const o = await call("ui_origin", {task: t}).catch(() => ({}));
+  if (sel !== t.id) return;
+  const [si, sl] = srcOf(t);
+  let q = "";
+  if (o.lines && o.lines.length) q = `<div class="ctx">${ic(si)}${esc(o.protocol_title || o.label)}</div>${o.lines.map(l => `<div class="line${l.key ? " key" : ""}"><span>${esc(l.text)}</span></div>`).join("")}`;
+  else if (o.text || o.label) q = `<div class="ctx">${ic(si)}${esc([o.label, o.when].filter(Boolean).join(", ") || sl)}</div>${o.text ? `<div class="txt">${esc(o.text)}</div>` : ""}`;
+  if (o.protocol) q += `<button class="open" data-open="${esc(o.protocol)}">${ic("doc")}Открыть протокол</button>`;
+  $("#orig").innerHTML = q ? `<div class="h3">Откуда задача</div><div class="quote">${q}</div>` : (t.agent ? "" : `<div class="h3">Откуда задача</div><div class="quote"><div class="ctx">${ic("list")}Добавлена вручную</div></div>`);
+}
+
+function related(t) {
+  const items = [], w = t.who;
+  let meet = null;
+  if (w) {
+    const sur = w.split(" ").slice(-1)[0].toLowerCase().slice(0, 5), first = w.split(" ")[0].toLowerCase().slice(0, 4);
+    const ms = (B.meetings || []).filter(e => e.start >= B.now.slice(0, 10) && (e.people.concat([e.organizer, e.title]).join(" ").toLowerCase().includes(sur) || e.title.toLowerCase().includes(first)));
+    meet = ms.sort((a, b) => a.start.localeCompare(b.start))[0] || null;
+    open().filter(x => x.who === w && x.id !== t.id).sort(sortT).slice(0, 6).forEach(x => items.push({i: x.waiting ? "down" : "up", t: bare(x), m: x.due ? human(x.due) : "", id: x.id}));
+    ms.slice(meet ? 1 : 0, 3).forEach(e => items.push({i: "cal", t: e.title, m: human(e.start.slice(0, 10)) + " " + hm(e.start)}));
+  }
+  return {items, meet};
+}
+
+// ---------- вид «День» ----------
+function renderDay() {
+  const d = addD(T(), dayOff), isToday = dayOff === 0;
+  const ms = (B.meetings || []).filter(e => e.start.slice(0, 10) === d && !e.all_day).sort((a, b) => a.start.localeCompare(b.start));
+  const timed = open().filter(t => t.due === d && t.time && !t.waiting);
+  let h0 = 8, h1 = 20;
+  ms.forEach(e => { h0 = Math.min(h0, +hm(e.start).slice(0, 2)); h1 = Math.max(h1, Math.ceil(minutes(hm(e.end) || "20:00") / 60)); });
+  timed.forEach(t => { h0 = Math.min(h0, +t.time.slice(0, 2)); h1 = Math.max(h1, +t.time.slice(0, 2) + 1); });
+  const H = 64, y = (hhmm) => (minutes(hhmm) - h0 * 60) / 60 * H;
+  const nowM = new Date().getHours() * 60 + new Date().getMinutes();
+  let html = "";
+  ms.forEach((e, i) => { const a = hm(e.start), b = hm(e.end) || a; const top = y(a), h = Math.max(22, y(b) - top - 2);
+    const past = isToday && minutes(b) < nowM, key = !past && ms.findIndex(x => !isToday || minutes(hm(x.end)) >= nowM) === i;
+    const ppl = e.people.slice(0, 3).join(", ") + (e.people.length > 3 ? ` и ещё ${e.people.length - 3}` : "");
+    html += `<div class="ev meet${past ? " past" : ""}${key ? " key" : ""}" style="top:${top}px;height:${h}px"><div class="tt">${esc(e.title)}</div>${h > 34 ? `<div class="mm">${esc(a + "–" + b + (ppl ? " · " + ppl : ""))}</div>` : ""}</div>`; });
+  // свободные окна от 30 минут
+  // окна считаем от «сейчас»: прошедшее время уже не окно
+  const from = isToday ? Math.ceil(nowM / 15) * 15 : 0, END = 19 * 60;
+  let cur = Math.max(h0 * 60, 9 * 60, from);
+  ms.forEach(e => { const a = Math.min(minutes(hm(e.start)), END); if (a - cur >= 30) html += gap(cur, a); cur = Math.max(cur, minutes(hm(e.end) || hm(e.start))); });
+  if (END - cur >= 30) html += gap(cur, END);
+  function gap(a, b) { const f = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; return `<div class="gapw" style="top:${y(f(a))}px;height:${Math.max(20, y(f(b)) - y(f(a)) - 2)}px">Окно ${f(a)}–${f(b)}</div>`; }
+  timed.forEach(t => html += `<div class="ev task${t.agent ? " agent" : ""}${t.id === sel ? " on" : ""}" draggable="true" data-id="${esc(t.id)}" style="top:${y(t.time)}px;height:28px"><button class="chk" data-done="${esc(t.id)}"></button><div class="tt">${esc(t.title)}</div></div>`);
+  open().filter(t => t.due === d && !t.waiting && t.time && false);
+  const dl = open().filter(t => t.due === d && t.time && t.who && !t.waiting).slice(0, 1);
+  if (isToday && nowM >= h0 * 60 && nowM <= h1 * 60) html += `<div class="now" style="top:${(nowM - h0 * 60) / 60 * H}px"><span class="mono">${String(Math.floor(nowM / 60)).padStart(2, "0")}:${String(nowM % 60).padStart(2, "0")}</span></div>`;
+  const hours = Array.from({length: h1 - h0 + 1}, (_, i) => `<div style="height:${H}px"><span class="mono">${String(h0 + i).padStart(2, "0")}:00</span></div>`).join("");
+  const cnt = `${ms.length} ${plural(ms.length, "встреча", "встречи", "встреч")}, ${timed.length} ${plural(timed.length, "задача", "задачи", "задач")} по времени`;
+  $("#mid").className = "dayv";
+  $("#mid").innerHTML = `<div class="dhead"><h1>${dayTitle(d)}</h1><span class="sub">${cnt}</span><div class="sw"><button data-day="-1">‹</button><button class="${isToday ? "on" : ""}" data-day="0">Сегодня</button><button data-day="1">›</button></div></div>
+    <div class="grid" id="grid"><div class="hours">${hours}</div><div class="lane" id="lane" style="height:${(h1 - h0) * H}px" data-h0="${h0}">${html}</div></div>`;
+  const lane = $("#lane");
+  lane.ondragover = (e) => { e.preventDefault(); lane.classList.add("drop"); };
+  lane.ondragleave = () => lane.classList.remove("drop");
+  lane.ondrop = (e) => { e.preventDefault(); lane.classList.remove("drop"); const id = e.dataTransfer.getData("text/plain");
+    const m = Math.round(((e.clientY - lane.getBoundingClientRect().top) / H * 60 + h0 * 60) / 15) * 15;
+    const time = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    if (id) change(id, {due: d, time}, `Поставил на ${time}`); };
+  const g = $("#grid"); if (isToday) g.scrollTop = Math.max(0, (nowM - h0 * 60) / 60 * H - 120);
+}
+function renderDayRight() {
+  const d = addD(T(), dayOff);
+  const pile = open().filter(t => !t.waiting && ((t.due === d && !t.time) || (dayOff === 0 && t.due && t.due < d))).sort(sortT);
+  const ms = (B.meetings || []).filter(e => e.start.slice(0, 10) >= d && e.start.slice(0, 10) <= addD(d, 1) && !e.all_day);
+  const who = {};
+  open().filter(t => t.who).forEach(t => { (who[t.who] = who[t.who] || []).push(t); });
+  const ppl = Object.keys(who).map(w => { const r = related({who: w, id: ""}); return {w, meet: r.meet && r.meet.start.slice(0, 10) <= addD(d, 1) ? r.meet : null, ts: who[w]}; })
+    .filter(x => x.meet).sort((a, b) => a.meet.start.localeCompare(b.meet.start)).slice(0, 8);
+  $("#right").innerHTML = `<div class="right"><h2>Без времени <span class="c mono">${pile.length || ""}</span></h2>
+    <div class="legend"><span>${FL}нашёл Огонёк</span><span>перетащите в окно дня</span></div>
+    ${pile.length ? `<div class="pile">${pile.map(t => { const [si, sl] = srcOf(t), late = t.due < d;
+      return `<div class="x${t.id === sel ? " on" : ""}" draggable="true" data-id="${esc(t.id)}"><button class="chk" data-done="${esc(t.id)}"></button><div>${esc(t.title)}<div class="s">${t.agent ? FL : ""}${ic(si)}${esc(t.who || sl)}</div></div><span class="m mono${late ? " late" : ""}">${late ? `${-diff(t.due, T())} ${plural(-diff(t.due, T()), "день", "дня", "дней")}` : ""}</span></div>`; }).join("")}</div>` : `<div class="pile"><div class="x" style="cursor:default;color:var(--t3)"><span></span><span>Всё разложено по времени</span><span></span></div></div>`}
+    <h2>Обещания перед встречами</h2>
+    ${ppl.length ? `<div class="ledger">${ppl.map(x => `<div class="p"><span class="av">${esc(ini(x.w))}</span><div><div class="nm">${esc(x.w)} <span class="mono">${human(x.meet.start.slice(0, 10)) === "сегодня" ? "" : human(x.meet.start.slice(0, 10)) + " "}${hm(x.meet.start)}</span></div>
+      ${x.ts.slice(0, 4).map(t => { const [dd, dc] = dueCell(t); return `<div class="ln${t.waiting ? "" : " mine"}" data-id="${esc(t.id)}">${ic(t.waiting ? "down" : "up")}<span>${esc(bare(t))}</span><span class="d mono ${dc === "late" ? "late" : ""}">${esc(dc === "late" ? dd : t.due ? human(t.due) : "")}</span></div>`; }).join("")}</div></div>`).join("")}</div>`
+      : `<div class="ledger"><div class="p" style="color:var(--t3)"><span></span><span>Встреч с людьми, которым вы что-то обещали, на эти дни нет</span></div></div>`}</div>`;
+}
+
+// ---------- быстрый ввод ----------
+const WDAY = {пн:1,пон:1,понедельник:1,вт:2,вторник:2,ср:3,сред:3,среда:3,среду:3,чт:4,четверг:4,пт:5,пятниц:5,пятница:5,пятницу:5,сб:6,суббот:6,суббота:6,субботу:6,вс:0,воскресенье:0};
+function parseQuick(text) {
+  let s = " " + text + " ", due = "", time = "", list = "", pr = "";
+  const cut = (re) => { s = s.replace(re, " "); };
+  let m;
+  if ((m = s.match(/\s(сегодня|завтра|послезавтра)\s/i))) { due = addD(T(), {сегодня: 0, завтра: 1, послезавтра: 2}[m[1].toLowerCase()]); cut(m[0]); }
+  if (!due && (m = s.match(/\sчерез\s+(неделю|(\d+)\s+(дн[яей]*|день))\s/i))) { due = addD(T(), m[2] ? +m[2] : 7); cut(m[0]); }
+  if (!due && (m = s.match(/\s(?:в|во|к)\s+(понедельник|пон|пн|вторник|вт|среду|среда|ср|четверг|чт|пятницу|пятница|пт|субботу|суббота|сб|воскресенье|вс)\s/i))) {
+    const w = WDAY[m[1].toLowerCase()]; const cur = pd(T()).getDay(); let k = (w - cur + 7) % 7 || 7; due = addD(T(), k); cut(m[0]); }
+  if (!due && (m = s.match(/\s(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?\s/))) { const y = m[3] ? (m[3].length === 2 ? "20" + m[3] : m[3]) : pd(T()).getFullYear();
+    due = `${y}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; if (!m[3] && due < T()) due = `${+y + 1}${due.slice(4)}`; cut(m[0]); }
+  if (!due && (m = s.match(/\s(\d{1,2})\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)\s/i))) {
+    const y = pd(T()).getFullYear(); due = `${y}-${String(MON.indexOf(m[2].toLowerCase()) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`; if (due < T()) due = `${y + 1}${due.slice(4)}`; cut(m[0]); }
+  if ((m = s.match(/\s(?:в|к|до)\s+(\d{1,2})(?:[:.](\d{2}))?(?:\s*(?:ч|час[аов]*))?\s/i)) && +m[1] < 24) {
+    time = `${m[1].padStart(2, "0")}:${m[2] || "00"}`; cut(m[0]); if (!due) due = time > new Date().toTimeString().slice(0, 5) ? T() : addD(T(), 1); }
+  if ((m = s.match(/\s#(\S+)/))) { const l = (B.lists || []).find(x => x.toLowerCase().startsWith(m[1].toLowerCase())); if (l) { list = l; cut(m[0]); } }
+  if ((m = s.match(/\s!\s|\s!$|^\s*!/))) { pr = "high"; cut(/\s!(\s|$)/); }
+  let title = s.replace(/\s+/g, " ").trim();
+  title = title.charAt(0).toUpperCase() + title.slice(1);
+  const low = text.toLowerCase();
+  const who = (B.people || []).map(p => p.name).find(n => { const w = n.split(" "); return w.length >= 2 && w.some(x => x.length >= 4 && low.includes(x.toLowerCase().slice(0, Math.max(4, x.length - 2)))); }) || "";
+  if (!list) list = view.startsWith("list:") ? view.slice(5) : (B.default_list || (B.lists || []).find(l => !B.agent_lists.includes(l)) || "Из переписки");
+  return {title, due, time, list, who, priority: pr};
+}
+function showParse(v) {
+  const p = $("#parse"); if (!p) return;
+  if (!v.trim()) { p.innerHTML = ""; return; }
+  const q = parseQuick(v);
+  p.innerHTML = [q.due ? `<span class="tag acc">${ic("clock")}${esc(human(q.due))}${q.time ? ", " + q.time : ""}</span>` : `<span class="tag">${ic("box")}без срока</span>`,
+    q.who ? `<span class="tag"><span class="av" style="width:14px;height:14px;font-size:8px">${esc(ini(q.who))}</span>${esc(q.who)}</span>` : "",
+    `<span class="tag">${ic("folder")}${esc(q.list)}</span>`, q.priority ? `<span class="tag acc">важно</span>` : ""].join("");
+}
+async function quickAdd(v) {
+  const q = parseQuick(v);
+  if (!q.title) return;
+  $("#q").value = ""; showParse("");
+  const r = await call("ui_add", q);
+  if (r.error || (r.refused && r.refused.length)) return toast(r.error || "Напоминания не приняли задачу", true);
+  toast(`Добавлено: ${q.title}`); await load(true);
+}
+
+// ---------- действия ----------
+async function change(id, patch, msg) {
+  if (!B.can_update) return toast("Эти задачи меняются в их системе: из окна только «готово»", true);
+  const t = byId(id); if (!t) return;
+  Object.assign(t, patch);
+  draw();
+  const r = await call("ui_update", {items: [{id, ...patch}]});
+  if (r.error || (r.not_found && r.not_found.length) || (r.failed && r.failed.length)) { toast(r.error || "Не получилось изменить", true); return load(true); }
+  if (msg) toast(msg);
+  load(true);
+}
+async function done(id, val = true) {
+  const t = byId(id); if (!t) return;
+  if (val) { pend.add(id); t._done = true; } else { pend.delete(id); }
+  draw(true);
+  setTimeout(() => { if (val) { const i = visible(); const k = i.indexOf(id); if (sel === id) sel = i[k + 1] || i[k - 1] || null; draw(); } }, 700);
+  let r;
+  if (B.can_update) r = await call("ui_update", {items: [{id, done: val}]});
+  else r = {error: "в этой системе задач закрывайте в самой системе"};
+  if (r.error || (r.not_found && r.not_found.length)) { pend.delete(id); t._done = false; toast(r.error || "Задача не найдена", true); return load(true); }
+  if (val) { undo = id; toast(t.waiting ? `Получено: ${bare(t)}` : `Готово: ${bare(t)}`, false, true); }
+  await load(true); pend.delete(id);
+}
+async function seen(ids) { await call("ui_seen", {ids}); B.tasks.forEach(t => { if (ids.includes(t.id)) t.inbox = false; }); draw(); }
+
+function moveMenu(anchor, id) {
+  const t = byId(id), d0 = T();
+  const opts = [["Сегодня", d0], ["Завтра", addD(d0, 1)], ["В понедельник", addD(d0, ((8 - pd(d0).getDay()) % 7) || 7)], ["Через неделю", addD(d0, 7)], ["Без срока", ""]];
+  const m = document.createElement("div"); m.className = "menu";
+  m.innerHTML = opts.map(([l, d]) => `<button data-d="${d}">${l}<span class="mono">${d ? human(d) : ""}</span></button>`).join("") + `<div class="sep"></div><input type="date" value="${t.due || d0}">`;
+  anchor.parentElement.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("mousedown", out); };
+  const out = (e) => { if (!m.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener("mousedown", out));
+  m.querySelectorAll("button").forEach(b => b.onclick = () => { close(); const d = b.dataset.d; change(id, d ? {due: d} : {due: ""}, d ? `Перенесено: ${human(d)}` : "Срок снят"); });
+  m.querySelector("input").onchange = (e) => { close(); change(id, {due: e.target.value}, `Перенесено: ${human(e.target.value)}`); };
+}
+
+let toastT = null;
+function toast(text, err = false, canUndo = false) {
+  document.querySelectorAll(".toast").forEach(x => x.remove());
+  const el = document.createElement("div"); el.className = "toast" + (err ? " err" : "");
+  el.innerHTML = `<span>${esc(text)}</span>${canUndo ? `<button>Отменить <span class="kbd">⌘Z</span></button>` : ""}`;
+  if (canUndo) el.querySelector("button").onclick = () => { el.remove(); if (undo) done(undo, false); undo = null; };
+  document.body.appendChild(el); clearTimeout(toastT); toastT = setTimeout(() => el.remove(), canUndo ? 6000 : 3500);
+}
+
+// ---------- поиск ⌘K ----------
+function palette() {
+  const p = document.createElement("div"); p.className = "pal";
+  p.innerHTML = `<div class="box"><input placeholder="Задача, человек или встреча" autocomplete="off"><div class="res"></div></div>`;
+  document.body.appendChild(p);
+  const inp = p.querySelector("input"), res = p.querySelector(".res"); let k = 0, items = [];
+  const close = () => p.remove();
+  p.onmousedown = (e) => { if (e.target === p) close(); };
+  const draw2 = () => {
+    const q = inp.value.trim().toLowerCase();
+    const ts = [...open(), ...(B.done || [])].filter(t => !q || (t.title + " " + t.who + " " + t.notes).toLowerCase().includes(q)).slice(0, 8);
+    const ppl = [...new Set(open().map(t => t.who).filter(Boolean))].filter(w => q && w.toLowerCase().includes(q)).slice(0, 4);
+    const ms = (B.meetings || []).filter(e => q && e.title.toLowerCase().includes(q)).slice(0, 4);
+    items = [...ppl.map(w => ({k: "who", w})), ...ts.map(t => ({k: "t", t})), ...ms.map(e => ({k: "m", e}))];
+    k = Math.min(k, Math.max(0, items.length - 1));
+    res.innerHTML = items.map((x, i) => x.k === "who" ? `<button class="${i === k ? "on" : ""}" data-i="${i}"><span class="av">${esc(ini(x.w))}</span><span>${esc(x.w)}</span><span class="m">человек</span></button>`
+      : x.k === "t" ? `<button class="${i === k ? "on" : ""}" data-i="${i}">${x.t._done || x.t.done ? ic("check") : ic(x.t.waiting ? "down" : "up")}<span>${esc(x.t.title)}</span><span class="m mono">${esc(x.t.done ? "готово" : x.t.due ? human(x.t.due) : x.t.list)}</span></button>`
+      : `<button class="${i === k ? "on" : ""}" data-i="${i}">${ic("cal")}<span>${esc(x.e.title)}</span><span class="m mono">${esc(human(x.e.start.slice(0, 10)) + " " + hm(x.e.start))}</span></button>`).join("") || `<div class="hd">Ничего не нашлось</div>`;
+    res.querySelectorAll("button").forEach(b => b.onclick = () => pick(+b.dataset.i));
+  };
+  const pick = (i) => { const x = items[i]; if (!x) return; close();
+    if (x.k === "who") { view = "who:" + x.w; sel = null; }
+    else if (x.k === "t") { const t = x.t; if (t.done) view = "log"; else if (!t.due) view = "someday"; else if (t.due > T()) view = "upcoming"; else view = "today"; tab = "all"; sel = t.id; }
+    else { view = "day"; dayOff = diff(x.e.start.slice(0, 10), T()); sel = null; }
+    draw(); };
+  inp.oninput = () => { k = 0; draw2(); };
+  inp.onkeydown = (e) => { if (e.key === "Escape") close(); if (e.key === "ArrowDown") { k = Math.min(items.length - 1, k + 1); draw2(); e.preventDefault(); }
+    if (e.key === "ArrowUp") { k = Math.max(0, k - 1); draw2(); e.preventDefault(); } if (e.key === "Enter") pick(k); };
+  draw2(); inp.focus();
+}
+
+// ---------- клавиатура и мышь ----------
+document.addEventListener("keydown", (e) => {
+  const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (!$(".pal")) palette(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !typing && undo) { e.preventDefault(); done(undo, false); undo = null; return; }
+  if (typing || $(".pal")) return;
+  const ids = visible(), i = ids.indexOf(sel);
+  if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); sel = ids[Math.min(ids.length - 1, i + 1)] || ids[0]; draw(); scrollSel(); }
+  else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); sel = ids[Math.max(0, i - 1)] || ids[0]; draw(); scrollSel(); }
+  else if (e.key === " " && sel) { e.preventDefault(); const t = byId(sel); if (t) done(sel, !t._done); }
+  else if ((e.key === "t" || e.key === "е") && sel) change(sel, {due: T()}, "На сегодня");
+  else if (e.key === "ArrowRight" && e.shiftKey && sel) { const t = byId(sel); change(sel, {due: addD(t.due && t.due > T() ? t.due : T(), 1)}, "На завтра"); }
+  else if ((e.key === "n" || e.key === "т") && $("#q")) { e.preventDefault(); $("#q").focus(); }
+  else if (e.key === "Enter" && sel && B.can_update) { const h = $("#ttl"); if (h) { h.focus(); document.getSelection().selectAllChildren(h); document.getSelection().collapseToEnd(); e.preventDefault(); } }
+  else if (e.key === "Escape") { sel = null; draw(); }
+});
+function scrollSel() { const el = document.querySelector(`[data-id="${CSS.escape(sel || "")}"]`); if (el) el.scrollIntoView({block: "nearest"}); }
+
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-done]"); if (c) { e.stopPropagation(); const t = byId(c.dataset.done); if (t) done(t.id, !t._done); return; }
+  const v = e.target.closest("[data-view]"); if (v) { view = v.dataset.view; localStorage.setItem("o.view", view); sel = null; tab = "all"; dayOff = 0; draw(); return; }
+  const tb = e.target.closest("[data-tab]"); if (tb) { tab = tb.dataset.tab; draw(); return; }
+  const dd = e.target.closest("[data-day]"); if (dd) { dayOff = +dd.dataset.day === 0 ? 0 : dayOff + +dd.dataset.day; sel = null; draw(); return; }
+  const a = e.target.closest("[data-act]"); if (a) { if (a.dataset.act === "done") done(sel); if (a.dataset.act === "undo") done(sel, false); if (a.dataset.act === "move") moveMenu(a, sel); return; }
+  const ap = e.target.closest("[data-appr]"); if (ap) { ap.disabled = true; call("ui_approval", {action: ap.dataset.appr, n: +ap.dataset.n}).then(r => { toast(r.error || (ap.dataset.appr === "confirm" ? "Подтверждено и выполнено" : "Отменено"), !!r.error); load(true); }); return; }
+  const op = e.target.closest("[data-open]"); if (op) { call("ui_open", {path: op.dataset.open}); return; }
+  const r = e.target.closest("[data-id]"); if (r && !e.target.closest("button")) { sel = r.dataset.id; const t = byId(sel); if (t && t.inbox) seen([sel]); draw(); }
+});
+document.addEventListener("dragstart", (e) => { const r = e.target.closest("[data-id]"); if (r) e.dataTransfer.setData("text/plain", r.dataset.id); });
+document.addEventListener("change", (e) => {
+  if (!sel) return;
+  if (e.target.id === "fdue") change(sel, {due: e.target.value}, e.target.value ? `Срок: ${human(e.target.value)}` : "Срок снят");
+  if (e.target.id === "ftime") change(sel, {time: e.target.value}, e.target.value ? `Время: ${e.target.value}` : "Время снято");
+  if (e.target.id === "flist") change(sel, {list: e.target.value}, `В список «${e.target.value}»`);
+});
+document.addEventListener("focusout", (e) => {
+  if (e.target.id !== "ttl" || !sel) return;
+  const v = e.target.textContent.trim(), t = byId(sel);
+  if (v && t && v !== t.title) change(sel, {title: v}, "Переименовано");
+});
+document.addEventListener("keydown", (e) => { if (e.target.id === "ttl" && e.key === "Enter") { e.preventDefault(); e.target.blur(); } if (e.target.id === "ttl" && e.key === "Escape") { e.target.textContent = byId(sel).title; e.target.blur(); } }, true);
+
+// ---------- загрузка ----------
+function draw(keepInsp) {
+  if (!B) return;
+  $("#app").className = "app" + (view === "day" ? " day" : "");
+  if (!VIEWS[view] && !view.startsWith("list:") && !view.startsWith("who:")) view = "today";
+  renderSide();
+  if (view === "day") renderDay(); else { const q = $("#q"), qv = q ? q.value : "", foc = document.activeElement === q; renderList(); if (qv) { $("#q").value = qv; showParse(qv); } if (foc) $("#q").focus(); }
+  if (!keepInsp || !sel) renderInsp();
+  else document.querySelectorAll(".r, .x, .task").forEach(el => el.classList.toggle("on", el.dataset.id === sel));
+}
+let loading = null;
+async function load(quiet) {
+  if (loading) return loading;
+  loading = (async () => {
+    try {
+      const d = await call("ui_board");
+      if (d.error) throw new Error(d.error);
+      const keep = new Set([...pend]);
+      B = d; B.tasks.forEach(t => { if (keep.has(t.id)) t._done = true; });
+      const ttl = $("#ttl"); if (ttl && document.activeElement === ttl) { renderSide(); return; }
+      draw();
+    } catch (err) { if (!quiet || !B) $("#mid").innerHTML = `<div class="empty"><b>Не получилось загрузить</b>${esc(err.message)}</div>`; }
+    finally { loading = null; }
+  })();
+  return loading;
+}
+window.addEventListener("focus", () => load(true));
+setInterval(() => { if (document.visibilityState === "visible") load(true); }, 120000);
+load();
+</script>
+</body>
+</html>

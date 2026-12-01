@@ -1,0 +1,346 @@
+# -*- coding: utf-8 -*-
+"""Окно Огонька: задачи, обещания, встречи и люди для экрана core/wizard/app.html.
+
+Читает и меняет всё командами `brief run` (задачи, календарь, обещания, подтверждения), поэтому действия из окна
+проходят политику компании и попадают в журнал так же, как действия агентов, только от имени самого владельца.
+Справочник людей и реестр обязательств читает напрямую из рабочей папки: это файлы владельца на этом компьютере.
+"""
+import json
+import re
+import subprocess
+import threading
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import brief
+import commitments as C
+import people as P
+
+AGENT_LISTS = {"Из созвонов", "Из переписки", "Жду от других", "Подготовка к встречам", "Срочно", "Оплаты", "Дни рождения"}
+WAITING = "Жду от других"
+INBOX_DAYS = 3
+SEEN = "ui.json"   # в ~/.brief/state: какие найденные Огоньком задачи владелец уже разобрал, последний список
+NOTE_KEYS = {"созвон": "call", "протокол": "protocol", "где": "where", "когда": "when", "кому": "to", "источник": "source",
+             "от кого": "from", "кто": "from"}
+STOP = set("и в во на с со к ко по о об от до за из у для не что как это то же ли бы мы вы он она они их его ее её"
+           " мне нам вам при про через после над под".split())
+
+
+def ws():
+    return brief.base_workspace()
+
+
+def state_file():
+    return brief.STATE / SEEN
+
+
+def load_state():
+    try:
+        return json.loads(state_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    f = state_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(f)
+
+
+def parse_notes(notes):
+    """Заметки задач, которые пишут агенты: «Созвон: тема, дата», «Протокол: путь», «Где: Telegram, Имя»,
+    «Когда: …», «Кому: …». Остальные строки остаются текстом."""
+    out, rest = {}, []
+    for line in (notes or "").splitlines():
+        m = re.match(r"^\s*([А-Яа-яЁё ]{2,12}):\s*(.+)$", line)
+        k = NOTE_KEYS.get(m.group(1).strip().lower()) if m else None
+        if k and k not in out:
+            out[k] = m.group(2).strip()
+        elif line.strip():
+            rest.append(line.strip())
+    kind = "note"
+    where = (out.get("where") or out.get("source") or "").lower()
+    if out.get("call") or out.get("protocol"):
+        kind = "call"
+    elif "telegram" in where or "чат" in where:
+        kind = "tg"
+    elif "письм" in where or "почт" in where or "@" in where:
+        kind = "mail"
+    elif "бот" in where or "голос" in where:
+        kind = "bot"
+    label = out.get("call") or out.get("where") or out.get("source") or ""
+    return {"kind": kind, "label": label, "when": out.get("when", ""), "to": out.get("to", ""),
+            "protocol": out.get("protocol", ""), "text": "\n".join(rest)}
+
+
+def person_of(task, origin, names):
+    """С кем связана задача: «Имя Фамилия: что» в заголовке (так агенты пишут ожидания), «Кому:», «Где: чат, Имя»."""
+    m = re.match(r"^([А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z][а-яёa-z]+){0,2})\s*:\s+", task.get("title", ""))
+    cands = [m.group(1)] if m else []
+    cands += [origin.get("to", "")]
+    where = origin.get("label", "")
+    if "," in where:
+        cands.append(where.split(",", 1)[1].strip())
+    for i, c in enumerate(cands):
+        c = re.sub(r"\s*\(.*?\)", "", c or "").strip()
+        if not c:
+            continue
+        low = c.lower()
+        for n in names:
+            if low == n.lower() or low in n.lower().split() or n.lower().startswith(low):
+                return n
+        # незнакомое имя берём, только если оно похоже на человека: из заголовка кириллицей
+        # («Render: упал сервер» не человек), из «Кому:» и «Где:» и латиницей
+        human = r"^[А-ЯЁ][а-яё]+(?:\s+[А-ЯЁ][а-яё]+){0,2}$" if (m and i == 0) else r"^[А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z][а-яёa-z]+){0,2}$"
+        if re.match(human, c):
+            return c
+    # «Обсудить с Орловым»: фамилия из справочника в любом падеже внутри заголовка
+    words = re.findall(r"[А-ЯЁ][а-яё]{3,}", task.get("title", ""))
+    for n in names:
+        sur = n.split()[-1]
+        if len(n.split()) < 2 or len(sur) < 5:
+            continue
+        stem = sur[:len(sur) - 2] if sur.endswith(("ий", "ой", "ая", "ый")) else sur[:len(sur) - 1] if sur.endswith(("а", "я")) else sur
+        if any(w.startswith(stem) and len(w) - len(stem) <= 3 for w in words):
+            return n
+    return ""
+
+
+def run_parallel(jobs):
+    out = {}
+
+    def one(k, f):
+        try:
+            out[k] = f()
+        except Exception as e:  # noqa: BLE001
+            out[k] = {"error": f"{type(e).__name__}: {e}"}
+    ts = [threading.Thread(target=one, args=(k, f)) for k, f in jobs.items()]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    return out
+
+
+def board(sh):
+    """Всё для окна одним ответом: задачи, выполненные, встречи на три дня, обещания, люди, подтверждения."""
+    t0 = time.time()
+    p = brief.load_profile()
+    caps = {c for c, _ in brief.bound_pairs(p)}
+    jobs = {"approvals": lambda: sh(["run", "approvals", "list"], 30)}
+    if "tasks" in caps:
+        jobs["tasks"] = lambda: sh(["run", "tasks", "list", "21", "all"], 90)
+        jobs["done"] = lambda: sh(["run", "tasks", "done", "14"], 90)
+    if "calendar" in caps:
+        jobs["calendar"] = lambda: sh(["run", "calendar", "72", "0"], 90)
+    r = run_parallel(jobs)
+    w = ws()
+    book = P.Book(w, p.get("name", ""))
+    reg = C.Registry(w, book)
+    names = [x["name"] for x in book.people if x.get("id") != "me" and len((x.get("name") or "").split()) >= 1]
+    st = load_state()
+    seen = st.get("seen", {})
+
+    tl = r.get("tasks") if isinstance(r.get("tasks"), dict) else {}
+    today = tl.get("today") or date.today().isoformat()
+    by_key = {x.get("key"): x for x in reg.items if x.get("key")}
+    by_task = {str((x.get("task") or {}).get("id")): x for x in reg.items if (x.get("task") or {}).get("id")}
+    tasks = []
+    for src, undated in (("due", False), ("agent_lists_undated", True), ("undated_other", True)):
+        for t in tl.get(src, []) or []:
+            tasks.append(task_view(t, today, names, by_key, by_task, seen))
+    done = []
+    dl = r.get("done") if isinstance(r.get("done"), dict) else {}
+    for t in dl.get("completed", []) or []:
+        v = task_view(t, today, names, by_key, by_task, seen)
+        v["done"] = t.get("completed", "")
+        done.append(v)
+
+    sk = {frozenset(P.skeleton(w) for w in n.split()): n for n in names if len(n.split()) >= 2}
+    def ru(a):  # «Orlov Pavel» из Exchange = «Павел Орлов» из справочника
+        a = re.sub(r"\s*\(.*?\)", "", a or "").strip()
+        return sk.get(frozenset(P.skeleton(w) for w in a.split()), a)
+    meets = []
+    cal = r.get("calendar") if isinstance(r.get("calendar"), dict) else {}
+    for e in cal.get("events", []) or []:
+        if e.get("canceled"):
+            continue
+        meets.append({"title": e.get("title", ""), "start": e.get("start", ""), "end": e.get("end", ""),
+                      "all_day": e.get("all_day", False),
+                      "people": [ru(a) for a in e.get("attendees") or [] if a != e.get("me")],
+                      "organizer": ru(e.get("organizer", "")), "links": e.get("links") or [],
+                      "location": e.get("location", ""), "my_status": e.get("my_status", "")})
+
+    prom = [commit_view(x) for x in reg.items if x.get("status") in ("open", "check")]
+    appr = r.get("approvals") if isinstance(r.get("approvals"), dict) else {}
+    lists = tl.get("lists") or sorted((tl.get("open_by_list") or {}).keys())
+    errors = {k: v["error"] for k, v in r.items() if isinstance(v, dict) and v.get("error")}
+    return {"today": today, "now": datetime.now().isoformat(timespec="minutes"), "owner": p.get("name", ""),
+            "tasks": tasks, "done": done, "meetings": meets, "promises": prom,
+            "approvals": appr.get("ждут", []), "lists": [x for x in lists if x != "Брифинг"],
+            "agent_lists": sorted(AGENT_LISTS), "default_list": st.get("list") or "",
+            "people": [{"id": x["id"], "name": x["name"], "role": x.get("role", "")} for x in book.people if x.get("id") != "me"],
+            "agents": brief.agent_status(), "can_update": "tasks" in caps and bound(p, "tasks") == "apple-reminders",
+            "errors": errors, "ms": int((time.time() - t0) * 1000)}
+
+
+def bound(p, cap):
+    return dict(brief.bound_pairs(p)).get(cap, "")
+
+
+def task_view(t, today, names, by_key, by_task, seen):
+    o = parse_notes(t.get("notes"))
+    c = by_task.get(str(t.get("id"))) or by_key.get(t.get("key"))
+    v = {"id": t.get("id") or "", "title": t.get("title", ""), "list": t.get("list", ""), "due": t.get("due", ""),
+         "time": t.get("time", ""), "late": t.get("overdue_days", 0), "notes": t.get("notes", ""),
+         "key": t.get("key", ""), "created": t.get("created", ""), "priority": t.get("priority", ""),
+         "agent": bool(t.get("key")) or t.get("list") in AGENT_LISTS, "origin": o,
+         "waiting": t.get("list") == WAITING}
+    v["who"] = ""
+    if c:
+        v["promise"] = commit_view(c)
+        v["waiting"] = c.get("owner") != "me"
+        v["who"] = c.get("owner_name") if v["waiting"] else c.get("to_name") or ""
+    if not v["who"]:
+        v["who"] = person_of(t, o, names)
+    fresh = v["agent"] and v["created"] and v["created"][:10] >= (date.fromisoformat(today) - timedelta(days=INBOX_DAYS)).isoformat()
+    v["inbox"] = bool(fresh) and v["id"] not in seen
+    return v
+
+
+def commit_view(x):
+    return {"id": x.get("id"), "what": x.get("what", ""), "mine": x.get("owner") == "me",
+            "who": x.get("to_name") if x.get("owner") == "me" else x.get("owner_name"),
+            "due": x.get("due") or "", "status": x.get("status"), "source": x.get("source") or {},
+            "history": x.get("history") or [], "task": x.get("task") or {}}
+
+
+def tmp_json(obj):
+    d = ws() / ".tmp"
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / f"ui-{int(time.time() * 1000)}.json"
+    f.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+    return f
+
+
+def update(sh, items):
+    """Правка задач владельцем: срок, время, заголовок, заметки, список, готово или вернуть."""
+    clean = []
+    for it in items[:50]:
+        x = {k: it[k] for k in ("id", "due", "time", "title", "notes", "list", "done", "priority") if k in it}
+        if x.get("id"):
+            clean.append(x)
+    if not clean:
+        return {"error": "нечего менять"}
+    f = tmp_json({"items": clean})
+    try:
+        out = sh(["run", "tasks", "update", str(f)], 90)
+    finally:
+        f.unlink(missing_ok=True)
+    if any("done" in x for x in clean):  # обещания сверяются с задачами: закрытая задача закрывает обещание
+        threading.Thread(target=lambda: sh(["run", "commitments", "check"], 120), daemon=True).start()
+    return out
+
+
+def add(sh, item):
+    title = (item.get("title") or "").strip()
+    if not title:
+        return {"error": "пустая задача"}
+    x = {"title": title[:300], "list": item.get("list") or "Из переписки"}
+    for k in ("due", "time", "notes"):
+        if item.get(k):
+            x[k] = item[k]
+    if item.get("priority") == "high":
+        x["priority"] = "high"
+    f = tmp_json({"items": [x]})
+    try:
+        out = sh(["run", "tasks", "add", str(f)], 90)
+    finally:
+        f.unlink(missing_ok=True)
+    st = load_state()
+    st["list"] = x["list"]
+    save_state(st)
+    return out
+
+
+def mark_seen(ids):
+    st = load_state()
+    seen = st.setdefault("seen", {})
+    now = datetime.now().isoformat(timespec="minutes")
+    for i in ids:
+        seen[str(i)] = now
+    old = (datetime.now() - timedelta(days=30)).isoformat()
+    st["seen"] = {k: v for k, v in seen.items() if v >= old}
+    save_state(st)
+    return {"ok": True}
+
+
+def words(s):
+    return {P.skeleton(w)[:6] for w in re.findall(r"[а-яёa-z]{3,}", (s or "").lower()) if w not in STOP}
+
+
+def origin(task):
+    """Откуда задача: строки протокола созвона, ближе всего к её заголовку. Путь только внутри рабочей папки."""
+    o = parse_notes(task.get("notes"))
+    ref = o.get("protocol") or ((task.get("promise") or {}).get("source") or {}).get("ref") or ""
+    out = {"kind": o["kind"], "label": o["label"], "when": o["when"], "text": o["text"]}
+    if not ref:
+        return out
+    base = ws().resolve()
+    f = (base / ref).resolve() if not Path(ref).is_absolute() else Path(ref).resolve()
+    if base not in f.parents:
+        # задачи, записанные до переезда рабочей папки, хранят старый путь: ищем тот же файл в нынешней
+        f = (base / f.parent.name / f.name).resolve()
+    if base not in f.parents or not f.is_file():
+        return out
+    lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+    title = lines[0].lstrip("# ").strip() if lines else f.stem
+    want = words(task.get("title"))
+    best, score = -1, 0
+    for i, ln in enumerate(lines):
+        if not ln.strip() or ln.startswith("#"):
+            continue
+        sc = len(want & words(ln))
+        if sc > score:
+            best, score = i, sc
+    out.update({"protocol": str(f.relative_to(base)), "protocol_title": title})
+    if best >= 0 and score >= 1:
+        lo, hi = max(1, best - 1), min(len(lines), best + 2)
+        out["lines"] = [{"text": re.sub(r"^[-*]\s*(\[[ x]\]\s*)?", "", lines[i]).strip(), "key": i == best}
+                        for i in range(lo, hi) if lines[i].strip() and not lines[i].startswith("#")]
+    return out
+
+
+def open_file(rel):
+    base = ws().resolve()
+    f = (base / rel).resolve()
+    if base not in f.parents or not f.exists():
+        return {"error": "нет такого файла в рабочей папке"}
+    if brief.PLATFORM == "mac":
+        subprocess.Popen(["open", str(f)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return {"ok": True}
+
+
+def api(name, body, sh):
+    if name == "board":
+        return board(sh)
+    if name == "update":
+        return update(sh, body.get("items") or [])
+    if name == "add":
+        return add(sh, body)
+    if name == "seen":
+        return mark_seen(body.get("ids") or [])
+    if name == "origin":
+        return origin(body.get("task") or {})
+    if name == "open":
+        return open_file(body.get("path", ""))
+    if name == "promise":  # обещание закрыть или снять
+        act = "close" if body.get("action") == "close" else "drop"
+        return sh(["run", "commitments", act, str(body.get("id", "")), body.get("text", "")], 60)
+    if name == "approval":
+        act = "confirm" if body.get("action") == "confirm" else "reject"
+        return sh(["run", "approvals", act, str(int(body.get("n", 0)))], 600)
+    return {"error": f"нет такого действия: {name}"}
