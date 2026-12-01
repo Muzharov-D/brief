@@ -404,6 +404,7 @@ def focus_today():
     b = ui.board(board_sh())
     out = focus.pick(b, b.get("focus_skip") or [])
     out["three"] = [{k: x[k] for k in ("title", "who", "due", "time", "why")} for x in out["three"]]
+    out["clashes"] = [{"at": c["at"], "text": c["text"]} for c in b.get("clashes") or []]
     if b.get("errors"):
         out["errors"] = b["errors"]
     return 0, json.dumps(out, ensure_ascii=False, indent=1)

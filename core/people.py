@@ -15,6 +15,9 @@
   people link <файл.json>       {"items":[{"person":"<id>"|"new", "name","email","tg_username","tg_id","bitrix_id",
                                 "alias","role","org"}]}: добавить признаки человеку (по слову владельца)
   people merge <id> <id2>       второго влить в первого (одного человека завели дважды)
+  people agenda [<кто> …]       к разговору: что владелец хочет обсудить с человеком при встрече
+  people agenda add <кто> <текст>   добавить пункт («для Орлова: обсудить нагрузку»)
+  people agenda done <кто> <номер|all>  обсудили: пункт уходит из списка
 """
 import json
 import os
@@ -36,6 +39,10 @@ LAT.update({"ж": "zh", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sc
 
 def today():
     return datetime.now().strftime("%Y-%m-%d")
+
+
+def now():
+    return datetime.now().isoformat(timespec="minutes")
 
 
 # ---------- имена ----------
@@ -454,10 +461,56 @@ class Book:
         for k in ("role", "org", "file"):
             keep[k] = keep[k] or drop[k]
         keep["not_same"] = [x for x in keep["not_same"] + drop["not_same"] if x not in (f"person:{keep_id}", f"person:{drop_id}")]
+        for a in drop.get("agenda") or []:  # к разговору: пункты второго не теряются
+            self.agenda_add(keep, a["text"], a.get("source", ""), a.get("at"))
         self.people.remove(drop)
         keep.setdefault("merged", []).append(drop_id)
         self.changed = True
         return {"ok": True, "person": keep_id, "merged": drop_id}
+
+    # ---------- к разговору ----------
+
+    def who(self, q):
+        """Человек по id или имени: (человек, None) или (None, ошибка с похожими)."""
+        p = self.get(q)
+        if p:
+            return p, None
+        hits = self.find(q)
+        strong = [x for m, x in hits if m in ("точно", "full")]
+        if len(strong) == 1 or len(hits) == 1:
+            return (strong or [hits[0][1]])[0], None
+        if hits:
+            return None, {"error": f"«{q}»: подходят несколько, уточните", "похожие": [self.describe(x) for _, x in hits]}
+        return None, {"error": f"«{q}»: в справочнике нет"}
+
+    def agenda_add(self, p, text, source="", at=None):
+        text = re.sub(r"\s+", " ", str(text or "")).strip()
+        items = p.setdefault("agenda", [])
+        if not text:
+            return None
+        same = next((a for a in items if a["text"].lower() == text.lower()), None)
+        if same:
+            return same
+        a = {"n": max([x["n"] for x in items] + [0]) + 1, "text": text, "at": at or now(), **({"source": source} if source else {})}
+        items.append(a)
+        p["updated"] = today()
+        self.changed = True
+        return a
+
+    def agenda_done(self, p, which):
+        items = p.get("agenda") or []
+        gone = items[:] if str(which) == "all" else [a for a in items if str(a["n"]) == str(which)]
+        if not gone:
+            return []
+        p["agenda"] = [a for a in items if a not in gone]
+        p.setdefault("agenda_done", []).extend({**a, "done": now()} for a in gone)
+        p["agenda_done"] = p["agenda_done"][-20:]
+        self.changed = True
+        return gone
+
+    def agenda_list(self, people=None):
+        rows = people if people is not None else [p for p in self.people if p.get("agenda")]
+        return [{"person": p["id"], "name": p["name"], "к_разговору": p.get("agenda") or []} for p in rows]
 
     def link(self, items):
         done = []
@@ -536,6 +589,33 @@ def command(args, ws, owner_name=""):
             if not rest:
                 return 1, dumps({"error": "people link <файл.json>"})
             out = {"items": book.link(read_items(rest[0], ws).get("items", []))}
+        elif sub == "agenda":
+            act = rest[0] if rest and rest[0] in ("add", "done", "list") else "list"
+            args = rest[1:] if rest and rest[0] in ("add", "done", "list") else rest
+            if act == "add":
+                if len(args) < 2:
+                    return 1, dumps({"error": "people agenda add <кто> <текст>"})
+                p, err = book.who(args[0])
+                if err:
+                    return 1, dumps(err)
+                src = os.environ.get("BRIEF_ACTOR") or os.environ.get("BRIEF_AGENT") or ""
+                out = {"person": p["id"], "name": p["name"], "added": book.agenda_add(p, " ".join(args[1:]), src),
+                       "к_разговору": p["agenda"]}
+            elif act == "done":
+                if len(args) < 2:
+                    return 1, dumps({"error": "people agenda done <кто> <номер|all>"})
+                p, err = book.who(args[0])
+                if err:
+                    return 1, dumps(err)
+                out = {"person": p["id"], "done": book.agenda_done(p, args[1]), "к_разговору": p.get("agenda") or []}
+            else:
+                found, errs = [], []
+                for q in args:
+                    p, err = book.who(q)
+                    (found.append(p) if p else errs.append(err))
+                out = {"items": book.agenda_list(found if args else None)}
+                if errs:
+                    out["уточнить"] = errs
         elif sub == "merge":
             if len(rest) < 2:
                 return 1, dumps({"error": "people merge <id> <id2>"})

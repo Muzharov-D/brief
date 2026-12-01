@@ -5,6 +5,7 @@
 проходят политику компании и попадают в журнал так же, как действия агентов, только от имени самого владельца.
 Справочник людей и реестр обязательств читает напрямую из рабочей папки: это файлы владельца на этом компьютере.
 """
+import html
 import json
 import re
 import subprocess
@@ -141,7 +142,7 @@ def board(sh):
     jobs = {"approvals": lambda: sh(["run", "approvals", "list"], 30)}
     if "tasks" in caps:
         jobs["tasks"] = lambda: sh(["run", "tasks", "list", "21", "all"], 90)
-        jobs["done"] = lambda: sh(["run", "tasks", "done", "14"], 90)
+        jobs["done"] = lambda: sh(["run", "tasks", "done", "60"], 90)  # 60 дней: надёжность команды по закрытым
     if "calendar" in caps:
         jobs["calendar"] = lambda: sh(["run", "calendar", "72", "0"], 90)
     r = run_parallel(jobs)
@@ -171,20 +172,23 @@ def board(sh):
     def ru(a):  # «Orlov Pavel» из Exchange = «Павел Орлов» из справочника
         a = re.sub(r"\s*\(.*?\)", "", a or "").strip()
         return sk.get(frozenset(P.skeleton(w) for w in a.split()), a)
+    def plain(a):  # «Muzharov Dmitriy (принял)»: календарь дописывает ответ участника в скобках
+        return re.sub(r"\s*\(.*?\)", "", a or "").strip()
     meets = []
     cal = r.get("calendar") if isinstance(r.get("calendar"), dict) else {}
     for e in cal.get("events", []) or []:
         if e.get("canceled"):
             continue
-        att, mails = e.get("attendees") or [], e.get("attendee_emails") or []
-        org = e.get("organizer", "")
+        att, mails = [plain(a) for a in e.get("attendees") or []], e.get("attendee_emails") or []
+        org, me = plain(e.get("organizer", "")), plain(e.get("me"))
         org_mail = mails[att.index(org)] if org in att and att.index(org) < len(mails) else (org if "@" in org else "")
-        emails = [mails[i] for i, a in enumerate(att) if a != e.get("me") and i < len(mails) and "@" in str(mails[i])]
+        emails = [mails[i] for i, a in enumerate(att) if a != me and i < len(mails) and "@" in str(mails[i])]
         meets.append({"title": e.get("title", ""), "start": e.get("start", ""), "end": e.get("end", ""),
                       "all_day": e.get("all_day", False), "organizer_email": org_mail, "emails": emails,
-                      "i_organize": bool(org) and org == e.get("me"),
-                      "people": [ru(a) for a in e.get("attendees") or [] if a != e.get("me")],
-                      "organizer": ru(e.get("organizer", "")), "links": e.get("links") or [],
+                      "i_organize": bool(org) and org == me,
+                      "people": [ru(a) for a in att if a != me],
+                      "organizer": ru(e.get("organizer", "")),
+                      "links": [html.unescape(x) for x in e.get("links") or []],  # из заметок встречи приходит «&amp;»
                       "location": e.get("location", ""), "my_status": e.get("my_status", "")})
 
     prom = [commit_view(x) for x in reg.items if x.get("status") in ("open", "check")]
@@ -195,13 +199,15 @@ def board(sh):
             "tasks": tasks, "done": done, "meetings": meets, "promises": prom,
             "approvals": appr.get("ждут", []), "lists": [x for x in lists if x != "Брифинг"],
             "agent_lists": sorted(AGENT_LISTS), "default_list": st.get("list") or "",
-            "people": [{"id": x["id"], "name": x["name"], "role": x.get("role", ""), "email": bool(x.get("emails"))}
-                       for x in book.people if x.get("id") != "me"],
+            "people": [{"id": x["id"], "name": x["name"], "role": x.get("role", ""), "email": bool(x.get("emails")),
+                        "agenda": x.get("agenda") or []} for x in book.people if x.get("id") != "me"],
             "agents": brief.agent_status(), "can_update": "tasks" in caps and bound(p, "tasks") == "apple-reminders",
             "errors": errors}
     import focus as F
     b["focus"] = F.rank(b)[:12]  # окно показывает первые три не отложенных, остальные на замену
     b["focus_skip"] = (st.get("focus_skip") or {}).get(today, [])
+    b["clashes"] = F.clashes(b)
+    b["team"] = F.team(b, reg.reliability(date.fromisoformat(today)))
     b["ms"] = int((time.time() - t0) * 1000)
     _last.update(at=time.time(), board=b)
     return b
@@ -395,6 +401,13 @@ def api(name, body, sh):
     if name == "promise":  # обещание закрыть или снять
         act = "close" if body.get("action") == "close" else "drop"
         return sh(["run", "commitments", act, str(body.get("id", "")), body.get("text", "")], 60)
+    if name == "agenda":  # к разговору: через brief run people agenda, как у бота
+        pid, act = str(body.get("person", "")), body.get("action")
+        if act == "add":
+            return sh(["run", "people", "agenda", "add", pid, str(body.get("text", ""))[:500]], 60)
+        if act == "done":
+            return sh(["run", "people", "agenda", "done", pid, str(body.get("n", ""))], 60)
+        return {"error": "agenda: add или done"}
     if name == "focus_skip":
         return focus_skip(str(body.get("id", "")), bool(body.get("back")))
     if name == "meeting_card":

@@ -226,6 +226,34 @@ class Registry:
 
     # ---------- чтение ----------
 
+    def reliability(self, today=None, days=180):
+        """Кто выполняет обещания владельцу в срок: по каждому человеку за полгода.
+        В срок: закрыто не позже срока. Не в срок: закрыто позже или срок прошёл, а не закрыто.
+        Обещания без срока и снятые не считаются: по ним не скажешь, сдвинулось ли."""
+        today = today or date.today()
+        since = today - timedelta(days=days)
+        out = {}
+        for x in self.items:
+            due = parse_day(x.get("due"))
+            if x.get("owner") in (None, "", "me") or not due or x["status"] in ("dropped", "revoked") or due < since:
+                continue
+            r = out.setdefault(x["owner"], {"person": x["owner"], "name": x.get("owner_name") or x["owner"], "on_time": 0,
+                                            "late": 0, "overdue": 0, "late_days": 0})
+            if x["status"] == "done":
+                done = parse_day(x.get("done_at")) or today
+                if done <= due:
+                    r["on_time"] += 1
+                else:
+                    r["late"] += 1
+                    r["late_days"] += (done - due).days
+            elif due < today:
+                r["overdue"] += 1
+                r["late_days"] += (today - due).days
+        for r in out.values():
+            r["total"] = r["on_time"] + r["late"] + r["overdue"]
+            r["text"] = f"в срок {r['on_time']} из {r['total']}" + (f", сейчас просрочено {r['overdue']}" if r["overdue"] else "")
+        return {k: v for k, v in out.items() if v["total"]}
+
     def status_text(self, x):
         if x["status"] == "done":
             return f"выполнено {ru_day(x.get('done_at'))}".strip() + (f" · {x['how']}" if x.get("how") else "")

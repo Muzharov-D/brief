@@ -11,7 +11,7 @@
 import html
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import declension as D
 import leader as L
@@ -138,6 +138,96 @@ def top(ranked, n=N):
     return out
 
 
+# ---------- пересечения ----------
+
+def busy(m):
+    """Встреча, которая занимает время: не весь день, не отклонена, с людьми или ссылкой на созвон."""
+    return not m.get("all_day") and not declined(m) and (m.get("people") or m.get("links")) and L.parse_at(m.get("start"))
+
+
+def clashes(board, days=3):
+    """Где одно время обещано дважды: встречи внахлёст, дело со временем внутри встречи, два дела людям на одно время.
+    Смотрит от текущей минуты на days дней вперёд."""
+    now = L.parse_at(board.get("now")) or datetime.now()
+    till = now.replace(hour=0, minute=0) + timedelta(days=days)
+    ms = []
+    for m in board.get("meetings") or []:
+        if busy(m):
+            st = L.parse_at(m["start"])
+            en = L.parse_at(m.get("end")) or st + timedelta(minutes=30)
+            if en > now and st < till:
+                ms.append((st, en, m))
+    ms.sort(key=lambda x: x[0])
+    out = []
+    for i, (a0, a1, a) in enumerate(ms):
+        for b0, b1, b in ms[i + 1:]:
+            if b0 >= a1:
+                break
+            out.append({"at": max(a0, b0).isoformat(timespec="minutes"), "kind": "встречи",
+                        "items": [a["title"], b["title"]], "text": f"встречи внахлёст: «{a['title']}» {a0:%H:%M}-{a1:%H:%M} "
+                                                                  f"и «{b['title']}» {b0:%H:%M}-{b1:%H:%M}"})
+    slots = {}
+    for t in board.get("tasks") or []:
+        if t.get("waiting") or not t.get("due") or not t.get("time"):
+            continue
+        at = L.parse_at(f"{t['due']}T{t['time']}")
+        if not at or not now <= at < till:
+            continue
+        inside = next((m for st, en, m in ms if st <= at < en), None)
+        if inside and not (t.get("who") and any(same_person(t["who"], p) for p in inside.get("people") or [])):
+            out.append({"at": at.isoformat(timespec="minutes"), "kind": "дело и встреча", "items": [t["title"], inside["title"]],
+                        "text": f"«{t['title']}» в {at:%H:%M} попадает на встречу «{inside['title']}»"})
+        if t.get("who"):
+            slots.setdefault(at, []).append(t)
+    for at, ts in sorted(slots.items()):
+        whos = {L.surname(t["who"]).lower() for t in ts}
+        if len(ts) > 1 and len(whos) > 1:
+            out.append({"at": at.isoformat(timespec="minutes"), "kind": "обещания", "items": [t["title"] for t in ts],
+                        "text": f"на {at:%H:%M} обещано и {D.inflect(ts[0]['who'], 'д')}, и {D.inflect(ts[1]['who'], 'д')}"})
+    out.sort(key=lambda x: x["at"])
+    return out
+
+
+# ---------- надёжность команды ----------
+
+def team(board, registry=None):
+    """Кто выполняет обещания вам в срок: реестр обязательств (registry: Registry.reliability) и задачи
+    «Мне должны» со сроком: закрытые (в срок или позже) и открытые с прошедшим сроком. Задача, за которой стоит
+    обещание из реестра, второй раз не считается."""
+    today = date.fromisoformat(board.get("today") or date.today().isoformat())
+    rows = {}
+
+    def row(name, pid=""):
+        for k, r in rows.items():
+            if same_person(name, r["name"]) or (pid and r["person"] == pid):
+                return r
+        return rows.setdefault(name, {"name": name, "person": pid, "on_time": 0, "late": 0, "overdue": 0})
+    for r in (registry or {}).values():
+        x = row(r["name"], r["person"])
+        for k in ("on_time", "late", "overdue"):
+            x[k] += r[k]
+    for t in (board.get("tasks") or []) + (board.get("done") or []):
+        if not t.get("waiting") or not t.get("who") or not t.get("due") or t.get("promise"):
+            continue
+        due = date.fromisoformat(t["due"][:10])
+        x = row(t["who"])
+        if t.get("done"):
+            x["on_time" if date.fromisoformat(t["done"][:10]) <= due else "late"] += 1
+        elif due < today:
+            x["overdue"] += 1
+    out = []
+    for r in rows.values():
+        r["total"] = r["on_time"] + r["late"] + r["overdue"]
+        if not r["total"]:
+            continue
+        r["text"] = f"в срок {r['on_time']} из {r['total']}" + (f", сейчас просрочено {r['overdue']}" if r["overdue"] else "")
+        book = next((p for p in board.get("people") or [] if same_person(p["name"], r["name"])), None)
+        if book:
+            r["person"], r["name"] = book["id"], book["name"]
+        out.append(r)
+    return sorted(out, key=lambda r: (r["on_time"] / r["total"], -r["overdue"], r["name"]))
+
+
 # ---------- карточка перед встречей ----------
 
 def soon(board, sent=(), lo=None, hi=None):
@@ -252,7 +342,9 @@ def card(board, m, inbox=None, chats=None, silent=None, emails=()):
     now = L.parse_at(board.get("now")) or datetime.now()
     st = L.parse_at(m.get("start"))
     link = next((u for u in m.get("links") or [] if str(u).startswith("https://")), "")
-    return {"key": key(m), "title": m.get("title", ""), "start": m.get("start", ""), "end": m.get("end", ""),
+    agenda = [{"person": p["id"], "who": p["name"], "n": a["n"], "text": a["text"]}
+              for p in board.get("people") or [] if any(same_person(p["name"], n) for n in people) for a in p.get("agenda") or []]
+    return {"key": key(m), "title": m.get("title", ""), "start": m.get("start", ""), "end": m.get("end", ""), "agenda": agenda,
             "minutes": max(0, int((st - now).total_seconds() // 60)) if st else None, "people": people,
             "organizer": m.get("organizer", ""), "link": link, "location": m.get("location", ""),
             "we": we, "they": they, "last": last, "question": question(mail, chat, silent, people)}
@@ -278,6 +370,9 @@ def text_of(c):
     if ppl:
         more = f" и ещё {len(ppl) - BIG}" if len(ppl) > BIG else ""
         out.append("С кем: " + e(", ".join(ppl[:BIG])) + more)
+    if c.get("agenda"):
+        out += ["", "<b>К разговору</b>"] + [f"• {e(a['text'])}" + (f" ({e(L.surname(a['who']))})" if len(ppl) > 1 else "")
+                                             for a in c["agenda"]]
     for head, xs in (("Вы обещали", c["we"]), ("Вам обещали", c["they"])):
         if not xs:
             continue
@@ -296,7 +391,7 @@ def text_of(c):
         src = "письмо" if q["via"] == "mail" else "Telegram"
         tail = f"вы спросили {when(q['at'])}, ответа нет" if q["mine"] else f"{e(q['who'])}, {src} {when(q['at'])}, без ответа"
         out += ["", "<b>Открытый вопрос</b>", f"«{e(q['text'])}» ({tail})"]
-    if not (c["we"] or c["they"] or x or q):
+    if not (c["we"] or c["they"] or x or q or c.get("agenda")):
         out += ["", "Обещаний, писем и вопросов по участникам не нашёл."]
     if c.get("link"):
         out += ["", f'<a href="{e(c["link"], quote=True)}">{link_name(c["link"])}</a>']

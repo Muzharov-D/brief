@@ -119,7 +119,8 @@ class Board(unittest.TestCase):
                                          "created": "2026-11-30T09:00", "notes": "Где: Telegram, Анна Смирнова"}]},
             ("tasks", "done"): {"completed": [{"id": "D", "title": "Старое", "list": "Задачи", "completed": "2026-11-29"}]},
             ("calendar", "72"): {"events": [{"title": "Sync", "start": "2026-12-01T16:00", "end": "2026-12-01T16:30",
-                                             "attendees": ["Sedova Irina", "me@x"], "me": "me@x", "organizer": "me@x"},
+                                             "attendees": ["Sedova Irina", "me@x (принял)"], "me": "me@x", "organizer": "me@x",
+                                             "links": ["https://zoom.us/j/1?pwd=a&amp;omn=2"]},
                                             {"title": "Отменена", "start": "2026-12-01T10:00", "canceled": True}]},
             ("approvals", "list"): {"ждут": [{"n": 3, "what": "Письмо Смирновой"}]},
         }
@@ -140,6 +141,9 @@ class Board(unittest.TestCase):
         self.assertTrue(t["C"]["inbox"])
         self.assertFalse(t["B"]["agent"])
         self.assertEqual([m["title"] for m in b["meetings"]], ["Sync"])
+        self.assertEqual(b["meetings"][0]["people"], ["Sedova Irina"])   # себя с припиской «(принял)» не считаем
+        self.assertTrue(b["meetings"][0]["i_organize"])
+        self.assertEqual(b["meetings"][0]["links"], ["https://zoom.us/j/1?pwd=a&omn=2"])
         self.assertEqual(b["approvals"][0]["n"], 3)
         self.assertTrue(b["can_update"])
         self.assertEqual([x["id"] for x in b["done"]], ["D"])
@@ -357,6 +361,77 @@ class Atomic(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertIn(json.loads(target.read_text())["i"], range(6))
         self.assertEqual(list(target.parent.glob("*.tmp")), [])
+
+
+class Team(unittest.TestCase):
+    """К разговору, пересечения, надёжность команды."""
+    def test_agenda_command(self):
+        ws = TMP / "agenda"
+        b = ui.P.Book(ws, "Илья Владельцев")
+        b.new_person("Павел Орлов")
+        b.save()
+        run = lambda *a: json.loads(ui.P.command(list(a), ws)[1])  # noqa: E731
+        self.assertEqual(run("agenda", "add", "Орлов", "обсудить", "нагрузку")["added"]["n"], 1)
+        self.assertEqual(run("agenda", "add", "Павел Орлов", "Обсудить нагрузку")["added"]["n"], 1)  # повтор не множится
+        run("agenda", "add", "Орлов", "отпуск в январе")
+        self.assertEqual([a["text"] for a in run("agenda", "Орлов")["items"][0]["к_разговору"]], ["обсудить нагрузку", "отпуск в январе"])
+        self.assertEqual([a["n"] for a in run("agenda", "done", "Орлов", "1")["к_разговору"]], [2])
+        self.assertIn("error", run("agenda", "add", "Сидоров", "x"))
+
+    def test_card_shows_agenda(self):
+        import focus as F
+        b = Focus.board(None)
+        b["people"] = [{"id": "irina", "name": "Ирина Седова", "agenda": [{"n": 1, "text": "отпуск в январе"}]},
+                       {"id": "pavel", "name": "Павел Орлов", "agenda": [{"n": 1, "text": "не про эту встречу"}]}]
+        c = F.card(b, b["meetings"][0])
+        self.assertEqual([a["text"] for a in c["agenda"]], ["отпуск в январе"])
+        self.assertIn("<b>К разговору</b>\n• отпуск в январе", F.text_of(c))
+
+    def test_clashes(self):
+        import focus as F
+        b = Focus.board(None)
+        b["meetings"].append({"title": "Склад", "start": "2026-12-01T16:15", "end": "2026-12-01T17:00", "people": ["Олег Никитин"], "links": []})
+        b["meetings"].append({"title": "Отказался", "start": "2026-12-01T16:00", "end": "2026-12-01T17:00", "people": ["Анна Смирнова"],
+                              "links": [], "my_status": "отклонил"})
+        b["tasks"] += [{"id": "t1", "title": "Созвон с Орловым", "who": "Павел Орлов", "due": "2026-12-02", "time": "15:00", "waiting": False},
+                       {"id": "t2", "title": "Созвон с Седовой", "who": "Ирина Седова", "due": "2026-12-02", "time": "15:00", "waiting": False},
+                       {"id": "t3", "title": "Седова: смета", "who": "Ирина Седова", "due": "2026-12-01", "time": "16:10", "waiting": False},
+                       {"id": "t4", "title": "Позвонить в банк", "due": "2026-12-01", "time": "16:20", "waiting": False}]
+        cl = F.clashes(b)
+        kinds = [(c["kind"], c["at"][11:16]) for c in cl]
+        self.assertIn(("встречи", "16:15"), kinds)                  # Sync 16:00-16:30 и Склад 16:15
+        self.assertIn(("дело и встреча", "16:20"), kinds)          # банк во время встречи
+        self.assertNotIn(("дело и встреча", "16:10"), kinds)       # дело для Седовой на встрече с ней же: не пересечение
+        self.assertEqual(sum(k == "встречи" for k, _ in kinds), 1)  # отклонённая встреча не считается
+        self.assertIn("на 15:00 обещано и Павлу Орлову, и Ирине Седовой", [c["text"] for c in cl])
+
+    def test_reliability(self):
+        from datetime import date
+        reg = ui.C.Registry.__new__(ui.C.Registry)
+        reg.items = [
+            {"owner": "irina", "owner_name": "Ирина Седова", "due": "2026-11-20", "status": "done", "done_at": "2026-11-19"},
+            {"owner": "irina", "owner_name": "Ирина Седова", "due": "2026-11-20", "status": "done", "done_at": "2026-11-25"},
+            {"owner": "irina", "owner_name": "Ирина Седова", "due": "2026-11-28", "status": "open"},
+            {"owner": "irina", "owner_name": "Ирина Седова", "due": "", "status": "open"},
+            {"owner": "irina", "owner_name": "Ирина Седова", "due": "2026-11-10", "status": "dropped"},
+            {"owner": "me", "to": "irina", "due": "2026-11-10", "status": "open"}]
+        r = reg.reliability(date(2026, 12, 1))["irina"]
+        self.assertEqual((r["on_time"], r["late"], r["overdue"], r["total"]), (1, 1, 1, 3))
+        self.assertEqual(r["text"], "в срок 1 из 3, сейчас просрочено 1")
+
+    def test_team_from_tasks(self):
+        import focus as F
+        b = {"today": "2026-12-01", "people": [{"id": "irina", "name": "Ирина Седова"}],
+             "tasks": [{"title": "Седова: смета", "who": "Ирина Седова", "due": "2026-11-28", "waiting": True},
+                       {"title": "Орлов: отчёт", "who": "Орлов", "due": "2026-12-05", "waiting": True},
+                       {"title": "Своя", "who": "Ирина Седова", "due": "2026-11-28", "waiting": False}],
+             "done": [{"title": "Седова: данные", "who": "Седова", "due": "2026-11-20", "done": "2026-11-19", "waiting": True},
+                      {"title": "Орлов: счёт", "who": "Павел Орлов", "due": "2026-11-20", "done": "2026-11-24", "waiting": True}]}
+        rel = {"irina": {"person": "irina", "name": "Ирина Седова", "on_time": 1, "late": 0, "overdue": 0}}
+        t = {r["name"]: r for r in F.team(b, rel)}
+        self.assertEqual(t["Ирина Седова"]["text"], "в срок 2 из 3, сейчас просрочено 1")
+        self.assertEqual(t["Орлов"]["text"], "в срок 0 из 1")   # срок ещё не прошёл: открытая не считается
+        self.assertEqual(list(t)[0], "Орлов")                    # хуже всех первым
 
 
 if __name__ == "__main__":
