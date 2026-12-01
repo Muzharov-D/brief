@@ -406,14 +406,14 @@ function groups() {
   if (view.startsWith("who:")) { const w = view.slice(4); return [["Я должен", ts.filter(t => t.who === w && !t.waiting).sort(sortT)], ["Мне должны", ts.filter(t => t.who === w && t.waiting).sort(sortT)]]; }
   return [];
 }
-const VIEWS = {silent: ["Молчат", "msg"], inbox: ["Входящие", "inbox"], today: ["Сегодня", "sun"], day: ["День", "day"], upcoming: ["Предстоящие", "cal"], someday: ["Без срока", "box"], log: ["Журнал", "check"], mine: ["Я должен", "up"], theirs: ["Мне должны", "down"]};
+const VIEWS = {silent: ["Молчат", "msg"], inbox: ["Входящие", "inbox"], today: ["Сегодня", "sun"], day: ["День", "day"], upcoming: ["Предстоящие", "cal"], someday: ["Без срока", "box"], log: ["Журнал", "check"], decisions: ["Решения", "doc"], mine: ["Я должен", "up"], theirs: ["Мне должны", "down"]};
 
 // ---------- отрисовка ----------
 function renderSide() {
   const t0 = T(), ts = open();
   const n = {inbox: ts.filter(t => t.inbox).length + (B.approvals || []).length, today: ts.filter(t => t.due && t.due <= t0 && !t.waiting).length,
     upcoming: ts.filter(t => t.due && t.due > t0).length, someday: ts.filter(t => !t.due).length, mine: ts.filter(t => !t.waiting && t.who).length, theirs: ts.filter(t => t.waiting).length,
-    day: (B.meetings || []).filter(e => e.start.slice(0, 10) === t0 && !e.all_day).length, silent: S.items.filter(x => !x.nudged).length};
+    day: (B.meetings || []).filter(e => e.start.slice(0, 10) === t0 && !e.all_day).length, silent: S.items.filter(x => !x.nudged).length, decisions: (B.unowned || []).filter(x => x.why !== "без срока").length};
   const nb = (k) => `<button class="${view === k ? "on" : ""}" data-view="${k}">${ic(VIEWS[k][1])}<span class="lbl">${VIEWS[k][0]}</span>${n[k] ? `<span class="n mono${k === "inbox" ? " hot" : ""}">${n[k]}</span>` : ""}</button>`;
   const counts = {}; ts.forEach(t => counts[t.list] = (counts[t.list] || 0) + 1);
   const lists = (B.lists || []).filter(l => counts[l]);
@@ -423,7 +423,7 @@ function renderSide() {
   const ag = B.agents || [], bad = ag.filter(a => a.state === "сбой" || a.last_ok === false).length;
   const last = ag.map(a => a.last || "").sort().pop() || "";
   $("#side").innerHTML = `<div class="brand"><img src="/ogonyok.png" alt=""><b>Огонёк</b></div>
-    <nav class="nav">${["inbox","today","day","upcoming","someday","log"].map(nb).join("")}</nav>
+    <nav class="nav">${["inbox","today","day","upcoming","someday","log","decisions"].map(nb).join("")}</nav>
     <div class="sec">Обещания</div><nav class="nav">${nb("mine")}${nb("theirs")}${nb("silent")}</nav>
     ${top.length ? `<div class="sec">Люди</div><nav class="nav">${top.map(([w, c]) => `<button class="${view === "who:" + w ? "on" : ""}" data-view="who:${esc(w)}"><span class="av">${esc(ini(w))}</span><span class="lbl">${esc(w)}</span><span class="n mono">${c}</span></button>`).join("")}</nav>` : ""}
     ${lists.length ? `<div class="sec">Списки</div><nav class="nav">${lists.map(l => `<button class="${view === "list:" + l ? "on" : ""}" data-view="list:${esc(l)}">${ic("folder")}<span class="lbl">${esc(l)}</span><span class="n mono">${counts[l]}</span></button>`).join("")}</nav>` : ""}
@@ -434,7 +434,7 @@ function renderSide() {
 function renderList() {
   const gs = groups().filter(g => g[1].length || (g[3] && g[3].length));
   const head = view.startsWith("list:") ? view.slice(5) : view.startsWith("who:") ? view.slice(4) : VIEWS[view][0];
-  const sub = view === "today" ? dayTitle(T()).toLowerCase() : view.startsWith("who:") ? (teamOf(view.slice(4)) ? `обещания вам: ${teamOf(view.slice(4)).text}` : "что обещали друг другу") : view === "silent" ? (S.running ? "ищу ответы в почте и Telegram…" : "ваши вопросы и просьбы без ответа 3 дня и дольше") : "";
+  const sub = view === "today" ? dayTitle(T()).toLowerCase() : view.startsWith("who:") ? whoSub(view.slice(4)) : view === "decisions" ? "что решили на созвонах и что повисло без исполнителя или срока" : view === "silent" ? (S.running ? "ищу ответы в почте и Telegram…" : "ваши вопросы и просьбы без ответа 3 дня и дольше") : "";
   const tabs = ["today", "upcoming", "someday", "inbox"].includes(view) || view.startsWith("list:")
     ? `<div class="tabs">${[["all","Все"],["mine","Я должен"],["theirs","Мне должны"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>` : "";
   const errs = Object.entries(B.errors || {}).map(([k, v]) => `${({tasks:"Задачи",done:"Журнал",calendar:"Календарь",approvals:"Подтверждения"})[k] || k}: ${esc(v)}`);
@@ -443,17 +443,20 @@ function renderList() {
     `<div class="appr"><span class="wait">${ic("hand")}</span><span>${esc(a.what)} <span class="mono" style="color:var(--t3)">№${a.n}</span></span><span class="acts"><button class="btn" data-appr="reject" data-n="${a.n}">Отменить</button><button class="btn pri" data-appr="confirm" data-n="${a.n}">Подтвердить</button></span></div>`).join("");
   body += gs.map(([title, ts, cls, ms]) => `<div class="grp ${cls || ""}">${esc(title)} <span class="c mono">${ts.length || ""}</span>${ms && ms.length ? `<span class="meets">${ms.slice(0, 3).map(e => `${hm(e.start)} ${esc(e.title)}`).join(" · ")}${ms.length > 3 ? ` +${ms.length - 3}` : ""}</span>` : ""}</div>${ts.map(row).join("")}`).join("");
   if (view === "silent") body = silentRows();
+  if (view === "decisions") body = decisionRows();
   if (view.startsWith("who:")) body = agendaBlock(view.slice(4)) + body;
   if (view === "theirs") body = teamBlock() + body;
-  if (view === "today") { const L = dayLoad(addD(T(), 1)); body = meetBanner() + clashBanners() + focusBlock() + (body ? `<div class="bgd">${body}</div>` : "") + (L.over ? `<button class="banner warn" data-goto-day="1">Завтра перегруз: ${esc(L.reasons.join(", "))}. Посмотреть день</button>` : ""); }
+  if (view === "today") { const L = dayLoad(addD(T(), 1)); body = meetBanner() + clashBanners() + touchBanner() + focusBlock() + (body ? `<div class="bgd">${body}</div>` : "") + (L.over ? `<button class="banner warn" data-goto-day="1">Завтра перегруз: ${esc(L.reasons.join(", "))}. Посмотреть день</button>` : "") + unownedBanner(); }
   if (!body) body = `<div class="empty"><b>${{silent: "Все ответили", inbox: "Всё разобрано", today: "На сегодня всё", log: "Пока пусто"}[view] || "Здесь пусто"}</b>${view === "inbox" ? "Новые задачи из почты, созвонов и чатов появятся здесь" : view === "silent" ? (S.running ? "Ищу в почте и Telegram…" : "Огонёк смотрит ваши письма и личные чаты Telegram за две недели") : ""}</div>`;
   $("#mid").className = "list";
   $("#mid").innerHTML = `<div class="bar"><h1>${esc(head)}</h1><span class="sub">${esc(sub)}</span>${tabs}</div>
     ${errs.length ? `<div class="banner">${errs.join("<br>")}</div>` : ""}
-    <div class="cmd"><div class="in">${ic("plus")}<input id="q" placeholder="Новая задача: «завтра в 9 обсудить с Зуевым загрузку линии»" autocomplete="off"><span class="kbd">↵</span></div><div class="parse" id="parse"></div></div>
-    <div class="thead cols">${view === "silent" ? `<span></span><span>Что вы спросили</span><span>Кто молчит</span><span>Где</span><span style="text-align:right">Ждёте</span>` : `<span></span><span>Задача</span><span>Кому или от кого</span><span>Откуда</span><span style="text-align:right">Срок</span>`}</div>
+    ${view === "decisions" ? `<div class="cmd"><div class="in">${ic("search")}<input id="dq" placeholder="Почему мы решили… или что решили по…" autocomplete="off" value="${esc(DJ.q)}"></div></div>` : `<div class="cmd"><div class="in">${ic("plus")}<input id="q" placeholder="Новая задача: «завтра в 9 обсудить с Зуевым загрузку линии»" autocomplete="off"><span class="kbd">↵</span></div><div class="parse" id="parse"></div></div>`}
+    <div class="thead cols">${view === "silent" ? `<span></span><span>Что вы спросили</span><span>Кто молчит</span><span>Где</span><span style="text-align:right">Ждёте</span>` : view === "decisions" ? `<span></span><span>Что решили или повисло</span><span>Кто</span><span>Созвон</span><span style="text-align:right">Когда</span>` : `<span></span><span>Задача</span><span>Кому или от кого</span><span>Откуда</span><span style="text-align:right">Срок</span>`}</div>
     <div class="scroll" id="rows">${body}</div>
     <div class="listfoot"><span><span class="kbd">␣</span>готово</span><span><span class="kbd">T</span>на сегодня</span><span><span class="kbd">⇧→</span>на завтра</span><span><span class="kbd">⌘K</span>поиск</span><span><span class="kbd">N</span>новая</span></div>`;
+  const dq = $("#dq");
+  if (dq) { dq.oninput = () => { clearTimeout(DJ.t); DJ.t = setTimeout(() => loadDecisions(dq.value), 250); }; if (!DJ.loaded) loadDecisions(DJ.q); return; }
   const q = $("#q");
   q.oninput = () => showParse(q.value);
   q.onkeydown = (e) => { if (e.key === "Enter" && q.value.trim()) { e.preventDefault(); quickAdd(q.value); } if (e.key === "Escape") { q.value = ""; showParse(""); q.blur(); } };
@@ -465,6 +468,7 @@ async function renderInsp() {
   const R = $("#right");
   if (sel && sel.startsWith("s:")) return renderSilentCard();
   if (sel && sel.startsWith("m:")) return renderMeetCard();
+  if (sel && (sel.startsWith("u:") || sel.startsWith("d:"))) return renderDecisionCard();
   const t = sel && byId(sel);
   if (!t) { if (view === "day") return renderDayRight(); R.innerHTML = `<div class="nosel"><div><div class="big">Выберите задачу</div><div class="keys"><span class="kbd">↑ ↓</span><span>переход</span><span class="kbd">␣</span><span>готово</span><span class="kbd">T</span><span>на сегодня</span><span class="kbd">⇧→</span><span>на завтра</span><span class="kbd">⌘K</span><span>найти</span></div></div></div>`; return; }
   const p = t.promise, [d, dc] = dueCell(t);
@@ -728,9 +732,96 @@ async function nudge(btn) {
   x.nudged = T(); draw(true);
 }
 
+// ---------- решения из протоколов ----------
+let DJ = {q: "", items: [], loaded: false, t: null};
+async function loadDecisions(q) {
+  DJ.q = q || ""; DJ.loaded = true;
+  const r = await call("ui_decisions", {q: DJ.q}).catch(() => null);
+  if (!r || r.error) return toast(r ? r.error : "Решения не загрузились", true);
+  if ((r.query || "") !== DJ.q.trim()) return;  // пока искали, вопрос уже поменяли
+  DJ.items = r.decisions || [];
+  if (view !== "decisions") return;
+  const rows = $("#rows"); if (rows) rows.innerHTML = decisionRows() || `<div class="empty"><b>Ничего не нашлось</b>Решения берутся из протоколов в папке «Созвоны»</div>`;
+}
+const ddmm = (d) => d ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : "";
+const notMe = (ppl) => (ppl || []).filter(n => !B.owner || !n.toLowerCase().includes(B.owner.split(" ")[0].toLowerCase().slice(0, 4)));
+const WHY_SHORT = {"нет исполнителя": "нет исполнителя", "исполнитель: «команда»": "«команда»", "исполнитель не определён": "кто неясно", "вопрос без хозяина": "вопрос", "исполнитель под вопросом": "под вопросом", "ваша, нет в задачах": "нет в задачах", "без срока": "без срока"};
+function decisionRows() {
+  const un = DJ.q ? [] : (B.unowned || []);
+  const u = (x) => `<div class="r cols${"u:" + x.key === sel ? " on" : ""}" data-id="u:${esc(x.key)}"><span class="wait">${ic("hand")}</span>
+    <span class="t"><span>${esc(x.what)}</span></span><span class="who">${x.who && !x.mine ? `<span class="av">${esc(ini(x.who))}</span><span>${esc(x.who)}</span>` : `<span style="color:var(--t3)">${x.mine ? "вы" : "не назван"}</span>`}</span>
+    <span class="src">${ic("mic")}<span>${esc(x.meeting)}</span></span><span class="due mono ${x.why === "без срока" || x.mine ? "" : "late"}">${esc(WHY_SHORT[x.why] || x.why)}</span></div>`;
+  const d = (x) => { const ppl = notMe(x.people); return `<div class="r cols${"d:" + x.key === sel ? " on" : ""}" data-id="d:${esc(x.key)}"><span class="wait">${ic("check")}</span>
+    <span class="t"><span>${esc(x.text)}</span></span><span class="who">${ppl.length ? `<span class="av">${esc(ini(ppl[0]))}</span><span>${esc(ppl[0])}${ppl.length > 1 ? ` +${ppl.length - 1}` : ""}</span>` : ""}</span>
+    <span class="src">${ic("mic")}<span>${esc(x.meeting)}</span></span><span class="due mono">${esc(ddmm(x.date))}</span></div>`; };
+  const owners = un.filter(x => x.why !== "без срока"), nodue = un.filter(x => x.why === "без срока");
+  return (owners.length ? `<div class="grp late">Без исполнителя или не попали в задачи <span class="c mono">${owners.length}</span></div>${owners.map(u).join("")}` : "")
+    + (nodue.length ? `<div class="grp">Без срока <span class="c mono">${nodue.length}</span></div>${nodue.map(u).join("")}` : "")
+    + (DJ.items.length ? `<div class="grp">${DJ.q ? `Нашлось по «${esc(DJ.q)}»` : "Решения"} <span class="c mono">${DJ.items.length}</span></div>${DJ.items.map(d).join("")}` : "");
+}
+function renderDecisionCard() {
+  const isU = sel.startsWith("u:"), k = sel.slice(2);
+  const x = isU ? (B.unowned || []).find(i => i.key === k) : DJ.items.find(i => i.key === k);
+  if (!x) { sel = null; return renderInsp(); }
+  const fields = `<dt>Созвон</dt><dd>${esc(x.meeting)}</dd><dt>Когда</dt><dd class="mono">${esc(ddmm(x.date))}${x.time ? " " + esc(x.time) : ""}</dd>
+    ${(x.people || []).length ? `<dt>Участники</dt><dd>${esc(x.people.join(", "))}</dd>` : ""}`;
+  if (isU) {
+    const who = x.mine ? "вы" : x.who || "не назван", due = x.due || "не назван";
+    $("#right").innerHTML = `<div class="top">${ic("hand")}<span>${esc(x.why[0].toUpperCase() + x.why.slice(1))}</span><div class="act">
+        <button class="btn" data-unowned="hide" data-k="${esc(x.key)}">Не нужно</button>${x.mine ? "" : `<button class="btn" data-unowned="deleg" data-k="${esc(x.key)}">Поручить</button>`}
+        <button class="btn pri" data-unowned="mine" data-k="${esc(x.key)}">${x.mine ? "В задачи" : "Взять себе"}</button></div></div>
+      <div class="body"><h2>${esc(x.what)}</h2>
+      <dl class="fields"><dt>Исполнитель</dt><dd>${esc(who)}</dd><dt>Срок</dt><dd><input type="date" id="udue" value="${addD(T(), 3)}"> <span style="color:var(--t3)">в протоколе: ${esc(due)}</span></dd>${fields}</dl>
+      <div class="h3">В протоколе</div><div class="quote"><div class="line key"><span>${esc(x.text)}</span></div></div>
+      <button class="btn" data-open="${esc(x.path)}" style="margin-top:12px">${ic("doc")}Открыть протокол</button></div>`;
+    return;
+  }
+  const same = DJ.items.filter(i => i.path === x.path && i.key !== x.key);
+  $("#right").innerHTML = `<div class="top">${ic("check")}<span>Решение</span><div class="act"><button class="btn" data-open="${esc(x.path)}">${ic("doc")}Открыть протокол</button></div></div>
+    <div class="body"><h2>${esc(x.text)}</h2><dl class="fields">${fields}</dl>
+    ${x.why ? `<div class="h3">Основание: о чём был созвон</div><div class="quote"><div class="txt">${esc(x.why)}</div></div>` : ""}
+    ${same.length ? `<div class="h3">Ещё решили на этом созвоне</div><div class="quote">${same.map(i => `<div class="line"><span>${esc(i.text)}</span></div>`).join("")}</div>` : ""}</div>`;
+}
+async function unownedAct(btn) {
+  const x = (B.unowned || []).find(i => i.key === btn.dataset.k); if (!x) return;
+  const gone = async (msg) => { await call("ui_decided", {key: x.key}); B.unowned = B.unowned.filter(i => i.key !== x.key); sel = null; draw(); if (msg) toast(msg); };
+  const notes = `Созвон: ${x.meeting}, ${ddmm(x.date)}\nПротокол: ${x.path}`;
+  if (btn.dataset.unowned === "hide") return gone("Больше не показываю");
+  if (btn.dataset.unowned === "mine") {
+    btn.disabled = true;
+    const due = ($("#udue") || {}).value || "";
+    const r = await call("ui_add", {title: x.what, list: "Из созвонов", due, notes});
+    if (r.error) { btn.disabled = false; return toast(r.error, true); }
+    await gone(`В задачах${due ? ", срок " + human(due) : ""}`); load(true); return;
+  }
+  const guess = x.who && !/^(кто|speaker|команда)/i.test(x.who) ? x.who.replace(/\s*\(.*?\)/g, "").split(/\s+или\s+/)[0] : "";
+  const p = guess && (B.people || []).find(q => q.name.toLowerCase().includes(guess.toLowerCase().split(" ").slice(-1)[0].slice(0, 4)));
+  delegMenu(btn, null, {title: x.what, notes}, () => gone(""), p ? p.name : "");
+}
+function unownedBanner() {
+  const u = B.unowned || [], n = u.filter(x => x.why !== "без срока" && !x.mine).length, m = u.filter(x => x.mine).length;
+  if (!n && !m) return "";
+  const parts = [n ? `${n} ${plural(n, "договорённость", "договорённости", "договорённостей")} без исполнителя` : "", m ? `${m} ${plural(m, "ваша", "ваши", "ваших")} не ${m === 1 ? "попала" : "попали"} в задачи` : ""].filter(Boolean);
+  return `<button class="banner" data-view="decisions">С созвонов: ${parts.join(", ")}. Разобрать</button>`;
+}
+
+// ---------- важные люди ----------
+function touchOf(name) { return (B.touch || []).find(x => x.name === name || (x.name.split(" ").slice(-1)[0] === name.split(" ").slice(-1)[0] && name.split(" ").length > 1)); }
+function touchBanner() {
+  const due = (B.touch || []).filter(x => x.due);
+  if (!due.length) return "";
+  return due.slice(0, 3).map(x => `<button class="banner" data-view="who:${esc(x.name)}">Пора выйти на связь: ${esc(x.name)}${x.about ? ` (${esc(x.about)})` : ""}, ${esc(x.text)}${x.last ? `, последний раз ${esc(x.last.how)} ${esc(ddmm(x.last.date))}` : ""}${x.they_owe.length ? `. Обещали вам: ${esc(x.they_owe[0])}` : x.we_owe.length ? `. Вы обещали: ${esc(x.we_owe[0])}` : ""}</button>`).join("");
+}
+function whoSub(w) {
+  const t = touchOf(w), team = teamOf(w);
+  const parts = [team ? `обещания вам: ${team.text}` : "что обещали друг другу"];
+  if (t) parts.push(t.last ? `последний контакт ${ddmm(t.last.date)}, ${t.last.how}` : "контакта за два месяца не нашёл");
+  return parts.join(" · ");
+}
+
 // ---------- поручить ----------
-function delegMenu(anchor, id) {
-  const t = byId(id); if (!t) return;
+function delegMenu(anchor, id, t0, after, whoDefault) {
+  const t = t0 || byId(id); if (!t) return;
   const m = document.createElement("div"); m.className = "menu deleg";
   const def = t.due && t.due > T() ? t.due : addD(T(), 3);
   m.innerHTML = `<div class="mh">Поручить</div><input id="dwho" list="dppl" placeholder="Кому" autocomplete="off">
@@ -744,6 +835,7 @@ function delegMenu(anchor, id) {
   const who = m.querySelector("#dwho"), info = m.querySelector("#dinfo");
   const pick = () => (B.people || []).find(p => p.name.toLowerCase() === who.value.trim().toLowerCase());
   who.oninput = () => { const p = pick(); info.textContent = p ? [(teamOf(p.name) || {}).text, p.email ? "черновик письма в Почте" : "почты нет: текст скопирую"].filter(Boolean).join("; ") : ""; };
+  if (whoDefault) { who.value = whoDefault; who.oninput(); }
   who.focus();
   m.querySelector("#dgo").onclick = async () => {
     const p = pick(); if (!p) { info.textContent = "выберите человека из списка"; return; }
@@ -755,6 +847,7 @@ function delegMenu(anchor, id) {
     if (r.draft) msg += ", черновик письма в Почте";
     else { try { await navigator.clipboard.writeText(r.text); msg += ", текст поручения скопирован"; } catch (e) { msg += ", текст не скопировался"; } }
     if (r.draft_error) msg += ` (черновик: ${r.draft_error})`;
+    if (after) await after(p);
     toast(msg, r.task === false); load(true);
   };
 }
@@ -931,6 +1024,7 @@ document.addEventListener("click", (e) => {
   const mv = e.target.closest("[data-move]"); if (mv) { const [st, ...tt] = mv.dataset.move.split("|"); const ev = (B.meetings || []).find(x => x.start === st && x.title === tt.join("|")); if (ev) { mv.disabled = true; call("ui_move_meeting", {event: ev}).then(r => toast(r.error ? `Черновик не сохранился: ${r.error}` : "Черновик письма организатору лежит в Почте", !!r.error)); } return; }
   const a = e.target.closest("[data-act]"); if (a) { if (a.dataset.act === "deleg") { delegMenu(a, sel); return; } if (a.dataset.act === "done") done(sel); if (a.dataset.act === "undo") done(sel, false); if (a.dataset.act === "move") moveMenu(a, sel); return; }
   const ap = e.target.closest("[data-appr]"); if (ap) { ap.disabled = true; call("ui_approval", {action: ap.dataset.appr, n: +ap.dataset.n}).then(r => { toast(r.error || (ap.dataset.appr === "confirm" ? "Подтверждено и выполнено" : "Отменено"), !!r.error); load(true); }); return; }
+  const uk = e.target.closest("[data-unowned]"); if (uk) { unownedAct(uk); return; }
   const op = e.target.closest("[data-open]"); if (op) { call("ui_open", {path: op.dataset.open}); return; }
   const r = e.target.closest("[data-id]"); if (r && !e.target.closest("button")) { sel = r.dataset.id; const t = byId(sel); if (t && t.inbox) seen([sel]); draw(); }
 });

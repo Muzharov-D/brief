@@ -208,6 +208,10 @@ def board(sh):
     b["focus_skip"] = (st.get("focus_skip") or {}).get(today, [])
     b["clashes"] = F.clashes(b)
     b["team"] = F.team(b, reg.reliability(date.fromisoformat(today)))
+    import decisions as D
+    b["unowned"] = D.unowned(D.protocols(w, p.get("name", "")), tasks + [{**x, "done": True} for x in done],
+                             st.get("decided") or {}, date.fromisoformat(today))
+    b["touch"] = touch(sh, prom)
     b["ms"] = int((time.time() - t0) * 1000)
     _last.update(at=time.time(), board=b)
     return b
@@ -412,6 +416,16 @@ def api(name, body, sh):
         return focus_skip(str(body.get("id", "")), bool(body.get("back")))
     if name == "meeting_card":
         return meeting_card(sh, str(body.get("key", "")))
+    if name == "decisions":  # журнал решений: поиск по вопросу или всё подряд
+        import decisions as D
+        items = D.journal(D.protocols(ws(), owner_name()))
+        q = str(body.get("q") or "").strip()[:200]
+        return {"query": q, "decisions": D.search(items, q, 20) if q else items[:200]}
+    if name == "decided":  # договорённость без хозяина разобрана: взял себе, поручил или не нужно
+        remember("decided", str(body.get("key", "")), bool(body.get("back")))
+        return {"ok": True}
+    if name == "touch":
+        return {"people": touch(sh, None, bool(body.get("refresh"))), "running": _touch["running"]}
     if name in ("silent", "silent_hide", "nudge", "delegate", "move_meeting", "open_url"):
         return leader_api(name, body, sh)
     if name == "approval":
@@ -466,9 +480,47 @@ def silent(sh, refresh=False):
     return {"items": items, "at": cache.get("at", ""), "errors": cache.get("errors", {}), "running": _scan["running"]}
 
 
-def remember(kind, key):
+TOUCH = "ui-touch.json"
+TOUCH_FRESH = 3 * 3600   # календарь и Telegram по важным людям пересчитываются не чаще раза в три часа
+_touch = {"running": False}
+
+
+def touch(sh, promises=None, refresh=False):
+    """Важные люди без контакта: последний подсчёт сразу, новый в фоне (Telegram ищется по человеку, это долго)."""
+    import decisions as D
+    import touch as T
+    f = brief.STATE / TOUCH
+    try:
+        cache = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+    try:
+        age = time.time() - datetime.fromisoformat(cache["at"]).timestamp()
+    except (KeyError, ValueError):
+        age = TOUCH_FRESH + 1
+    if (refresh or age > TOUCH_FRESH) and not _touch["running"]:
+        _touch["running"] = True
+        prom = promises if promises is not None else [commit_view(x) for x in C.Registry(ws(), book()).items
+                                                      if x.get("status") in ("open", "check")]
+
+        def go():
+            try:
+                res = T.scan(sh, ws(), book(), D.protocols(ws(), owner_name()), prom)
+                f.parent.mkdir(parents=True, exist_ok=True)
+                tmp = P.tmp_path(f)
+                tmp.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+                tmp.replace(f)
+            finally:
+                _touch["running"] = False
+        threading.Thread(target=go, daemon=True).start()
+    return cache.get("people", [])
+
+
+def remember(kind, key, back=False):
     st = load_state()
     st.setdefault(kind, {})[key] = date.today().isoformat()
+    if back:
+        st[kind].pop(key, None)
     old = (date.today() - timedelta(days=60)).isoformat()
     st[kind] = {k: v for k, v in st[kind].items() if v >= old}
     save_state(st)

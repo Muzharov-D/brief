@@ -375,7 +375,8 @@ def run_connector(cap, rest, p, timeout):
 
 
 BUILTIN = {"people": "справочник людей", "commitments": "реестр обязательств", "approvals": "подтверждения владельца",
-           "focus": "три главных дела на сегодня"}
+           "focus": "три главных дела на сегодня", "decisions": "решения из протоколов и договорённости без хозяина",
+           "touch": "важные люди, с кем давно не было контакта"}
 
 
 def board_sh(ui=False):
@@ -410,6 +411,38 @@ def focus_today():
     return 0, json.dumps(out, ensure_ascii=False, indent=1)
 
 
+def decisions_run(rest, p):
+    """brief run decisions [вопрос…] | unowned: журнал решений из протоколов и договорённости без хозяина или срока.
+    Для «без хозяина» сверяется с задачами (открытыми и закрытыми за 60 дней) и с тем, что владелец уже разобрал."""
+    ui, _ = core_ui()
+    import decisions as D  # noqa: E402
+    protos = D.protocols(base_workspace(p), p.get("name", ""))
+    q = " ".join(rest).strip()
+    if q and q != "unowned":
+        return 0, json.dumps({"query": q, "decisions": D.search(D.journal(protos), q)}, ensure_ascii=False, indent=1)
+    sh, tasks = board_sh(), []
+    if "tasks" in {c for c, _ in bound_pairs(p)}:
+        tl, dl = sh(["run", "tasks", "list", "21", "all"], 90), sh(["run", "tasks", "done", "60"], 90)
+        tasks = [t for k in ("due", "agent_lists_undated", "undated_other") for t in (tl.get(k) or [] if isinstance(tl, dict) else [])]
+        tasks += [{**t, "done": True} for t in (dl.get("completed") or [] if isinstance(dl, dict) else [])]
+    out = {"unowned": D.unowned(protos, tasks, ui.load_state().get("decided") or {})}
+    if not q:
+        out["decisions"] = D.journal(protos)[:30]
+    return 0, json.dumps(out, ensure_ascii=False, indent=1)
+
+
+def touch_run(p):
+    """brief run touch: важные люди из «Люди/_важные.md», последний контакт и пора ли выйти на связь."""
+    ui, _ = core_ui()
+    import decisions as D  # noqa: E402
+    import touch as T  # noqa: E402
+    import commitments as C  # noqa: E402
+    w, book = base_workspace(p), ui.book()
+    prom = [ui.commit_view(x) for x in C.Registry(w, book).items if x.get("status") in ("open", "check")]
+    res = T.scan(board_sh(), w, book, D.protocols(w, p.get("name", "")), prom)
+    return 0, json.dumps(res, ensure_ascii=False, indent=1)
+
+
 def run_builtin(cap, rest, p, timeout):
     """Возможности самого Огонька, а не коннектора: справочник людей и реестр обязательств.
     Данные в рабочей папке (в пробном прогоне это её копия), в журнал пишется то же, что у коннекторов."""
@@ -424,6 +457,10 @@ def run_builtin(cap, rest, p, timeout):
         ws.mkdir(parents=True, exist_ok=True)
         if cap == "focus":
             code, out = focus_today()
+        elif cap == "decisions":
+            code, out = decisions_run(rest, p)
+        elif cap == "touch":
+            code, out = touch_run(p)
         elif cap == "approvals":
             import governance  # noqa: E402
             code, out = governance.approvals(sys.modules[__name__], rest, p)
