@@ -1644,6 +1644,9 @@ def cmd_update(_args):
     after = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     if before == after:
         print("Уже последняя версия.")
+        deps_sync()  # код мог прийти не через brief update (git pull, слияние): помощники и библиотеки сверяем всё равно
+        if PLATFORM == "mac":
+            sync_helpers()
         return
     log = subprocess.run(["git", "-C", str(ROOT), "diff", before, after, "--", "ЧТО-НОВОГО.md"],
                          capture_output=True, text=True).stdout
