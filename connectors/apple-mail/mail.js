@@ -21,40 +21,47 @@ function run(argv) {
   const filter = argv[3] ? new RegExp(argv[3], 'i') : null;
   const Mail = Application('Mail');
   const out = [];
+  let gone = 0;
   Mail.accounts().forEach(acc => {
-    let boxes = [];
+    let boxes = [], accName = '';
     try {
+      accName = acc.name();
       boxes = acc.mailboxes().filter(b => folder.test(b.name()));
-    } catch (e) { return; }
+    } catch (e) { console.log(`ящик пропущен: ${accName || '?'}: ${e}`); return; }
     boxes.forEach(box => {
       let msgs = [];
       const dateField = argv[2] === 'sent' ? 'dateSent' : 'dateReceived';
-      try { msgs = box.messages.whose({ [dateField]: { _greaterThan: since } })(); } catch (e) { return; }
+      try { msgs = box.messages.whose({ [dateField]: { _greaterThan: since } })(); } catch (e) { console.log(`папка пропущена: ${accName}: ${e}`); return; }
       msgs.forEach(m => {
-        if (filter) {
-          let head = '';
-          try { head = m.sender() + ' ' + m.subject(); } catch (e) {}
-          if (!filter.test(head)) return;
-        }
-        let body = '';
-        try { body = (m.content() || '').replace(/\s+/g, ' ').trim().slice(0, bodyChars); } catch (e) {}
-        let to = [], cc = [];
-        try { to = m.toRecipients().map(r => r.address()); } catch (e) {}
-        try { cc = m.ccRecipients().map(r => r.address()); } catch (e) {}
-        out.push({
-          account: acc.name(),
-          received: localIso(argv[2] === 'sent' ? m.dateSent() : m.dateReceived()),
-          from: m.sender(),
-          to, cc,
-          subject: m.subject(),
-          read: m.readStatus(),
-          flagged: m.flaggedStatus(),
-          replied: m.wasRepliedTo(),
-          body,
-        });
+        // Почта синхронизирует ящик, пока мы читаем: письмо, найденное поиском, может уже уйти в другую папку
+        // или удалиться («Не удается получить объект», -1728). Такое письмо пропускаем, остальные читаем.
+        try {
+          if (filter) {
+            let head = '';
+            try { head = m.sender() + ' ' + m.subject(); } catch (e) {}
+            if (!filter.test(head)) return;
+          }
+          let body = '';
+          try { body = (m.content() || '').replace(/\s+/g, ' ').trim().slice(0, bodyChars); } catch (e) {}
+          let to = [], cc = [];
+          try { to = m.toRecipients().map(r => r.address()); } catch (e) {}
+          try { cc = m.ccRecipients().map(r => r.address()); } catch (e) {}
+          out.push({
+            account: accName,
+            received: localIso(argv[2] === 'sent' ? m.dateSent() : m.dateReceived()),
+            from: m.sender(),
+            to, cc,
+            subject: m.subject(),
+            read: m.readStatus(),
+            flagged: m.flaggedStatus(),
+            replied: m.wasRepliedTo(),
+            body,
+          });
+        } catch (e) { gone++; }
       });
     });
   });
+  if (gone) console.log(`пропущено писем, исчезнувших во время чтения: ${gone}`);
   out.sort((a, b) => b.received.localeCompare(a.received));
   return JSON.stringify(out, null, 2);
 }
