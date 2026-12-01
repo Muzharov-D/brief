@@ -17,7 +17,9 @@
   people merge <id> <id2>       второго влить в первого (одного человека завели дважды)
 """
 import json
+import os
 import re
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -37,6 +39,12 @@ def today():
 
 
 # ---------- имена ----------
+
+def tmp_path(path):
+    """Свой временный файл у каждого процесса и потока: агенты стартуют одновременно и пишут одни и те же файлы,
+    с общим «файл.tmp» один переименовывал чужую запись, а второй падал (FileNotFoundError)."""
+    return path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
+
 
 def skeleton(word):
     """Слово к общему виду для сравнения: кириллица и латиница сводятся к одной записи (Anna = Анна, Dmitriy = Дмитрий)."""
@@ -185,7 +193,7 @@ class Book:
         if not self.changed:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
+        tmp = tmp_path(self.path)
         tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         tmp.replace(self.path)
         self.changed = False

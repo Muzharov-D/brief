@@ -67,7 +67,7 @@ class Registry:
         if not self.changed:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
+        tmp = P.tmp_path(self.path)
         tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         tmp.replace(self.path)
         (self.ws / VIEW).write_text(self.view(), encoding="utf-8")

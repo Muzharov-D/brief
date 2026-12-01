@@ -8,6 +8,7 @@
 import json
 import os
 import re
+import threading
 import shutil
 import sys
 import time
@@ -38,7 +39,7 @@ def read_json(f, default):
 def write_json(f, data):
     f = Path(f)
     f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(".tmp")
+    tmp = f.with_name(f"{f.name}.{os.getpid()}-{threading.get_ident()}.tmp")  # агенты пишут одновременно
     tmp.write_text(dumps(data), encoding="utf-8")
     os.chmod(tmp, 0o600)
     tmp.replace(f)

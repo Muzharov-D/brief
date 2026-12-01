@@ -45,7 +45,7 @@ def load_state():
 def save_state(st):
     f = state_file()
     f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(".tmp")
+    tmp = P.tmp_path(f)
     tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(f)
 

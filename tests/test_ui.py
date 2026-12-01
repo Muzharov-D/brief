@@ -338,5 +338,26 @@ class Focus(unittest.TestCase):
         self.assertEqual(r["skip"], [])
 
 
+class Atomic(unittest.TestCase):
+    def test_parallel_writes_do_not_collide(self):  # агенты стартуют в одну минуту и пишут один файл состояния
+        import threading
+        import governance
+        target = TMP / "home" / "state" / "sources-test.json"
+        errors = []
+
+        def w(i):
+            try:
+                for _ in range(30):
+                    governance.write_json(target, {"i": i})
+            except Exception as e:  # noqa: BLE001
+                errors.append(e)
+        ts = [threading.Thread(target=w, args=(i,)) for i in range(6)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(errors, [])
+        self.assertIn(json.loads(target.read_text())["i"], range(6))
+        self.assertEqual(list(target.parent.glob("*.tmp")), [])
+
+
 if __name__ == "__main__":
     unittest.main()

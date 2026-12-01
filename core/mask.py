@@ -11,6 +11,7 @@
 import json
 import os
 import re
+import threading
 from pathlib import Path
 
 import declension as D
@@ -259,7 +260,7 @@ class Masker:
         if not self.changed:
             return
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
+        tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
         tmp.write_text(json.dumps(self.v, ensure_ascii=False, indent=1), encoding="utf-8")
         os.chmod(tmp, 0o600)
         tmp.replace(self.path)
