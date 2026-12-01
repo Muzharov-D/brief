@@ -291,8 +291,8 @@ class PolicyTest(unittest.TestCase):
         self.assertIn("[номер", seen["mail"])
         self.assertIn("[тел", seen["mail"])
         self.assertIn("[скрыто", seen["ctx"])
-        self.assertEqual(self.sent.read_text(encoding="utf-8").strip(), "Письмо для Анна Смирнова a.smirnova@corp.ru")
-        self.assertEqual((self.ws / "Брифинги/итог.md").read_text(encoding="utf-8"), "Встреча с Анна Смирнова")
+        self.assertEqual(self.sent.read_text(encoding="utf-8").strip(), "Письмо для Анны Смирновой a.smirnova@corp.ru")
+        self.assertEqual((self.ws / "Брифинги/итог.md").read_text(encoding="utf-8"), "Встреча с Анной Смирновой")
         self.assertEqual((self.ws / "Журнал/тест/последний.md").read_text(encoding="utf-8"), "Готово: Анна Смирнова")
         self.assertIn("a.smirnova@corp.ru", (self.ws / "Контекст.md").read_text(encoding="utf-8"))   # не испорчен
         vault = self.home / "data/mask.json"
@@ -324,7 +324,36 @@ class PolicyTest(unittest.TestCase):
         acts = (self.home / "state/dry/тест/действия.jsonl")
         report = acts.read_text(encoding="utf-8") if acts.exists() else \
             (self.home / "state/dry/тест/отчёт.json").read_text(encoding="utf-8")
-        self.assertIn("Анна Смирнова", report)                                # в отчёте настоящие имена
+        self.assertIn("Анной Смирновой", report)                              # в отчёте настоящие имена
+
+    def test_unmask_case(self):
+        sys.path.insert(0, str(self.repo / "core"))
+        try:
+            import declension as D
+            import mask
+            for name, c, exp in [("Сергей Лабутин", "р", "Сергея Лабутина"), ("Евгений Котович", "т", "Евгением Котовичем"),
+                                 ("Елена Губанова", "р", "Елены Губановой"), ("Анастасия Подскочина", "д", "Анастасии Подскочиной"),
+                                 ("Павел Легирус", "р", "Павла Легируса"), ("Ирина Котович", "р", "Ирины Котович"),
+                                 ("Сидорова Анна Петровна", "р", "Сидоровой Анны Петровны"), ("Лев Толстой", "т", "Львом Толстым"),
+                                 ("Илья Ильин", "т", "Ильёй Ильиным"), ("Ольга Белых", "р", "Ольги Белых"),
+                                 ("Сергей Шарга", "р", "Сергея Шарги"), ("Muzharov Dmitriy", "р", "Muzharov Dmitriy")]:
+                self.assertEqual(D.inflect(name, c), exp)
+            v = self.tmp / "vc.json"
+            v.write_text(json.dumps({"tokens": {"[Ч1]": "Сергей Лабутин", "[Ч2]": "Елена Губанова", "[почта1]": "a@x.ru"}},
+                                    ensure_ascii=False), encoding="utf-8")
+            m = mask.Masker(v)
+            self.assertEqual(m.unmask("Проверить у [Ч1]: смета; встреча с [Ч2|т]; [Ч1] обещал"),
+                             "Проверить у Сергея Лабутина: смета; встреча с Еленой Губановой; Сергей Лабутин обещал")
+            self.assertEqual(m.unmask("написать [Ч2|д] на [почта1]"), "написать Елене Губановой на a@x.ru")
+            self.assertEqual(m.unmask("от [Ч1] и [Ч2]"), "от Сергея Лабутина и Елены Губановой")
+            self.assertEqual(m.unmask("[Ч9|р] неизвестна"), "[Ч9|р] неизвестна")
+            # уменьшительное перед фамилией уходит под метку целиком, глагол перед фамилией остаётся
+            m.learn(json.dumps({"from": "Павел Легирус <p@x.ru>"}, ensure_ascii=False))
+            self.assertEqual(m.unmask(m.mask("у Паши Легируса контакт")), "у Павла Легируса контакт")
+            self.assertTrue(m.mask("Напомнить Легирусу").startswith("Напомнить [Ч"))
+            self.assertNotIn("Паш", m.mask("Паша Легирус: контакт площадки"))
+        finally:
+            sys.path.pop(0)
 
     def test_mask_unit(self):
         sys.path.insert(0, str(self.repo / "core"))
