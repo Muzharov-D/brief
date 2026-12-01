@@ -45,6 +45,10 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stro
 .dot{width:6px;height:6px;border-radius:3px;background:#4b9e6e;flex:none}
 .dot.warn{background:var(--ember)}.dot.bad{background:var(--late)}
 .side .foot a{color:var(--t2);text-decoration:none;display:flex;gap:8px;align-items:center}
+.side .foot .docs{display:flex;gap:12px;position:relative}
+.side .foot .docs button{color:var(--t2);display:flex;gap:6px;align-items:center;font-size:12px}
+.side .foot .docs button:hover,.side .foot a:hover{color:var(--t1)}
+.side .foot .menu{top:auto;bottom:28px;left:0;right:auto;min-width:260px}
 .side .foot a:hover{color:var(--t1)}
 
 /* список */
@@ -428,6 +432,7 @@ function renderSide() {
     ${top.length ? `<div class="sec">Люди</div><nav class="nav">${top.map(([w, c]) => `<button class="${view === "who:" + w ? "on" : ""}" data-view="who:${esc(w)}"><span class="av">${esc(ini(w))}</span><span class="lbl">${esc(w)}</span><span class="n mono">${c}</span></button>`).join("")}</nav>` : ""}
     ${lists.length ? `<div class="sec">Списки</div><nav class="nav">${lists.map(l => `<button class="${view === "list:" + l ? "on" : ""}" data-view="list:${esc(l)}">${ic("folder")}<span class="lbl">${esc(l)}</span><span class="n mono">${counts[l]}</span></button>`).join("")}</nav>` : ""}
     <div class="foot"><div class="st"><span class="dot${bad ? " bad" : Object.keys(B.errors || {}).length ? " warn" : ""}"></span>${bad ? `Сбой у ${bad} ${plural(bad, "агента", "агентов", "агентов")}` : last ? `Огонёк работал в ${esc(String(last).slice(11, 16) || last)}` : "Огонёк на связи"}</div>
+    <div class="docs"><button data-doc="handover">${ic("doc")}Передать дела</button><button data-doc="report">${ic("list")}Отчёт за неделю</button></div>
     <a href="/settings?t=${encodeURIComponent(TOKEN)}">${ic("gear")}Настройки и доступы</a></div>`;
 }
 
@@ -446,7 +451,7 @@ function renderList() {
   if (view === "decisions") body = decisionRows();
   if (view.startsWith("who:")) body = agendaBlock(view.slice(4)) + body;
   if (view === "theirs") body = teamBlock() + body;
-  if (view === "today") { const L = dayLoad(addD(T(), 1)); body = meetBanner() + clashBanners() + touchBanner() + focusBlock() + (body ? `<div class="bgd">${body}</div>` : "") + (L.over ? `<button class="banner warn" data-goto-day="1">Завтра перегруз: ${esc(L.reasons.join(", "))}. Посмотреть день</button>` : "") + unownedBanner(); }
+  if (view === "today") { const L = dayLoad(addD(T(), 1)); body = meetBanner() + clashBanners() + touchBanner() + meetCheckBanners() + focusBlock() + (body ? `<div class="bgd">${body}</div>` : "") + (L.over ? `<button class="banner warn" data-goto-day="1">Завтра перегруз: ${esc(L.reasons.join(", "))}. Посмотреть день</button>` : "") + unownedBanner(); }
   if (!body) body = `<div class="empty"><b>${{silent: "Все ответили", inbox: "Всё разобрано", today: "На сегодня всё", log: "Пока пусто"}[view] || "Здесь пусто"}</b>${view === "inbox" ? "Новые задачи из почты, созвонов и чатов появятся здесь" : view === "silent" ? (S.running ? "Ищу в почте и Telegram…" : "Огонёк смотрит ваши письма и личные чаты Telegram за две недели") : ""}</div>`;
   $("#mid").className = "list";
   $("#mid").innerHTML = `<div class="bar"><h1>${esc(head)}</h1><span class="sub">${esc(sub)}</span>${tabs}</div>
@@ -469,6 +474,7 @@ async function renderInsp() {
   if (sel && sel.startsWith("s:")) return renderSilentCard();
   if (sel && sel.startsWith("m:")) return renderMeetCard();
   if (sel && (sel.startsWith("u:") || sel.startsWith("d:"))) return renderDecisionCard();
+  if (sel && sel.startsWith("q:")) return renderMeetCheckCard();
   const t = sel && byId(sel);
   if (!t) { if (view === "day") return renderDayRight(); R.innerHTML = `<div class="nosel"><div><div class="big">Выберите задачу</div><div class="keys"><span class="kbd">↑ ↓</span><span>переход</span><span class="kbd">␣</span><span>готово</span><span class="kbd">T</span><span>на сегодня</span><span class="kbd">⇧→</span><span>на завтра</span><span class="kbd">⌘K</span><span>найти</span></div></div></div>`; return; }
   const p = t.promise, [d, dc] = dueCell(t);
@@ -819,6 +825,79 @@ function whoSub(w) {
   return parts.join(" · ");
 }
 
+// ---------- встречи без смысла ----------
+const OFFER = {agenda: "Попросить повестку", deputy: "Пришлю вместо себя", decline: "Не приду"};
+function meetCheckBanners() {
+  const xs = (B.meet_check || []).slice(0, 2);
+  return xs.map(x => `<button class="banner" data-qcard="${esc(x.key)}">Встреча под вопросом: ${esc(x.title)}, ${esc(human(x.start.slice(0, 10)))} в ${esc(x.start.slice(11, 16))}. ${esc(x.reasons[0][0].toUpperCase() + x.reasons[0].slice(1))}</button>`).join("")
+    + ((B.meet_check || []).length > 2 ? `<button class="banner" data-qcard="${esc(B.meet_check[2].key)}">Ещё ${B.meet_check.length - 2} ${plural(B.meet_check.length - 2, "встреча", "встречи", "встреч")} на неделе под вопросом</button>` : "");
+}
+function renderMeetCheckCard() {
+  const k = sel.slice(2), x = (B.meet_check || []).find(i => i.key === k);
+  if (!x) { sel = null; return renderInsp(); }
+  const h = x.history || {}, others = (B.meet_check || []).filter(i => i.key !== k);
+  $("#right").innerHTML = `<div class="top">${ic("cal")}<span>Встреча под вопросом</span><div class="act">
+      <button class="btn" data-qact="keep" data-k="${esc(x.key)}">Оставить</button>${h.held ? `<button class="btn" data-qact="series" data-k="${esc(x.key)}">Не спрашивать про серию</button>` : ""}</div></div>
+    <div class="body"><h2>${esc(x.title)}</h2>
+    <dl class="fields"><dt>Когда</dt><dd class="mono">${esc(human(x.start.slice(0, 10)))} ${esc(x.start.slice(11, 16))}${x.end ? "–" + esc(x.end.slice(11, 16)) : ""}</dd>
+      <dt>Собирает</dt><dd>${esc(x.organizer || "не указан")}</dd><dt>Участников</dt><dd class="mono">${x.people}</dd>
+      ${x.my_status ? `<dt>Ваш ответ</dt><dd>${esc(x.my_status)}</dd>` : ""}
+      ${h.held ? `<dt>Серия</dt><dd>прошла ${h.held} ${plural(h.held, "раз", "раза", "раз")} за два месяца; протоколов ${h.protocols || 0}, ваших задач ${h.my_tasks || 0}, решений ${h.decisions || 0}</dd>` : ""}</dl>
+    <div class="h3">Почему под вопросом</div><div class="quote">${x.reasons.map(r => `<div class="line"><span>${esc(r)}</span></div>`).join("")}</div>
+    <div class="h3">Черновик организатору</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${["agenda", "deputy", "decline"].map(kd => `<button class="btn${kd === x.offer ? " pri" : ""}" data-qact="${kd}" data-k="${esc(x.key)}">${OFFER[kd]}</button>`).join("")}</div>
+    <input id="qdep" list="dppl2" placeholder="Кого прислать вместо себя (для «Пришлю вместо себя»)" style="margin-top:8px;width:100%"><datalist id="dppl2">${(B.people || []).map(p => `<option value="${esc(p.name)}">`).join("")}</datalist>
+    <div class="quote" style="margin-top:12px"><div class="txt" id="qtext">${x.organizer_email ? "Черновик ляжет в Почту, отправляете вы. На приглашение Огонёк не отвечает." : "Адреса организатора нет: текст скопирую, отправите сами."}</div></div>
+    ${others.length ? `<div class="h3">Ещё на неделе</div><div class="quote">${others.map(i => `<div class="line" data-qcard="${esc(i.key)}" style="cursor:pointer"><span>${esc(human(i.start.slice(0, 10)))} ${esc(i.start.slice(11, 16))}, ${esc(i.title)}</span></div>`).join("")}</div>` : ""}</div>`;
+}
+async function meetCheckAct(btn) {
+  const x = (B.meet_check || []).find(i => i.key === btn.dataset.k); if (!x) return;
+  const a = btn.dataset.qact;
+  if (a === "keep" || a === "series") {
+    await call("ui_meet_hide", {key: a === "keep" ? x.key : "series:" + x.series});
+    B.meet_check = B.meet_check.filter(i => a === "keep" ? i.key !== x.key : i.series !== x.series); sel = null; draw();
+    return toast(a === "keep" ? "Больше не спрашиваю про эту встречу" : "Про эту серию больше не спрашиваю");
+  }
+  btn.disabled = true;
+  const r = await call("ui_meet_draft", {key: x.key, kind: a, deputy: ($("#qdep") || {}).value || ""});
+  btn.disabled = false;
+  if (r.text && $("#qtext")) $("#qtext").textContent = r.text;
+  if (r.draft) return toast("Черновик организатору лежит в Почте");
+  if (r.text) { try { await navigator.clipboard.writeText(r.text); } catch (e) { /* буфер недоступен */ } }
+  toast(r.error ? `${r.error}${r.text ? ": текст скопирован" : ""}` : "Готово", !!r.error);
+}
+
+// ---------- передача дел и отчёт ----------
+function handoverMenu(anchor) {
+  if ($(".menu.hand")) return $(".menu.hand").remove();
+  const m = document.createElement("div"); m.className = "menu deleg hand";
+  m.innerHTML = `<div class="mh">Передать дела</div><input id="hwho" list="hppl" placeholder="Кому (заместитель)" autocomplete="off">
+    <datalist id="hppl">${(B.people || []).map(p => `<option value="${esc(p.name)}">${p.email ? "" : "нет почты"}</option>`).join("")}</datalist>
+    <label>До какого числа<input type="date" id="hend" value="${addD(T(), 7)}"></label>
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="hdraft" checked> черновик письма заместителю</label>
+    <div class="mf"><span id="hinfo">Файл в «Передача»: сроки, встречи, кто кому должен</span><button class="btn pri" id="hgo">Собрать</button></div>`;
+  anchor.parentElement.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("mousedown", out); };
+  const out = (e) => { if (!m.contains(e.target) && !anchor.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener("mousedown", out));
+  m.querySelector("#hwho").focus();
+  m.querySelector("#hgo").onclick = async () => {
+    const name = m.querySelector("#hwho").value.trim(), p = (B.people || []).find(q => q.name.toLowerCase() === name.toLowerCase());
+    m.querySelector("#hgo").disabled = true; m.querySelector("#hinfo").textContent = "Собираю…";
+    const r = await call("ui_handover", {person: p ? p.id : name, end: m.querySelector("#hend").value, draft: m.querySelector("#hdraft").checked && !!p});
+    close();
+    if (r.error) return toast(r.error, true);
+    call("ui_open", {path: r.path});
+    toast(`Пакет в «${r.path}»${r.draft ? ", черновик письма в Почте" : r.draft_error ? `, черновик: ${r.draft_error}` : ""}`);
+  };
+}
+async function makeReport(btn) {
+  btn.disabled = true; toast("Собираю отчёт за неделю…");
+  const r = await call("ui_report", {days: 7});
+  btn.disabled = false;
+  toast(r.error || `Черновик отчёта в «${r.path}», открыл`, !!r.error);
+}
+
 // ---------- поручить ----------
 function delegMenu(anchor, id, t0, after, whoDefault) {
   const t = t0 || byId(id); if (!t) return;
@@ -1025,6 +1104,9 @@ document.addEventListener("click", (e) => {
   const a = e.target.closest("[data-act]"); if (a) { if (a.dataset.act === "deleg") { delegMenu(a, sel); return; } if (a.dataset.act === "done") done(sel); if (a.dataset.act === "undo") done(sel, false); if (a.dataset.act === "move") moveMenu(a, sel); return; }
   const ap = e.target.closest("[data-appr]"); if (ap) { ap.disabled = true; call("ui_approval", {action: ap.dataset.appr, n: +ap.dataset.n}).then(r => { toast(r.error || (ap.dataset.appr === "confirm" ? "Подтверждено и выполнено" : "Отменено"), !!r.error); load(true); }); return; }
   const uk = e.target.closest("[data-unowned]"); if (uk) { unownedAct(uk); return; }
+  const qc = e.target.closest("[data-qcard]"); if (qc) { sel = "q:" + qc.dataset.qcard; draw(true); renderInsp(); return; }
+  const qa = e.target.closest("[data-qact]"); if (qa) { meetCheckAct(qa); return; }
+  const dc = e.target.closest("[data-doc]"); if (dc) { if (dc.dataset.doc === "report") makeReport(dc); else handoverMenu(dc); return; }
   const op = e.target.closest("[data-open]"); if (op) { call("ui_open", {path: op.dataset.open}); return; }
   const r = e.target.closest("[data-id]"); if (r && !e.target.closest("button")) { sel = r.dataset.id; const t = byId(sel); if (t && t.inbox) seen([sel]); draw(); }
 });

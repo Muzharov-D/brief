@@ -376,7 +376,8 @@ def run_connector(cap, rest, p, timeout):
 
 BUILTIN = {"people": "справочник людей", "commitments": "реестр обязательств", "approvals": "подтверждения владельца",
            "focus": "три главных дела на сегодня", "decisions": "решения из протоколов и договорённости без хозяина",
-           "touch": "важные люди, с кем давно не было контакта"}
+           "touch": "важные люди, с кем давно не было контакта", "meetings": "встречи без повестки или пользы на неделю",
+           "handover": "пакет передачи дел заместителю", "report": "черновик отчёта наверх за неделю"}
 
 
 def board_sh(ui=False):
@@ -443,6 +444,26 @@ def touch_run(p):
     return 0, json.dumps(res, ensure_ascii=False, indent=1)
 
 
+def docs_run(cap, rest, p):
+    """brief run meetings | handover <дней|ГГГГ-ММ-ДД> [кому] | report [дней]: то же, что кнопки окна."""
+    ui, _ = core_ui()
+    sh = board_sh()
+    if cap == "meetings":
+        return 0, json.dumps({"meetings": ui.board(sh).get("meet_check") or []}, ensure_ascii=False, indent=1)
+    if cap == "report":
+        days = int(rest[0]) if rest and rest[0].isdigit() else 7
+        return 0, json.dumps(ui.weekly_report(sh, days), ensure_ascii=False, indent=1)
+    if not rest:
+        return 1, json.dumps({"error": "brief run handover <дней или ГГГГ-ММ-ДД> [кому]"}, ensure_ascii=False)
+    end = (datetime.now().date() + timedelta(days=int(rest[0]))).isoformat() if rest[0].isdigit() else rest[0]
+    who = " ".join(rest[1:]).strip()
+    if who:
+        person, err = ui.book().who(who)
+        who = person["id"] if person else who
+    r = ui.handover(sh, end, who)
+    return (1 if r.get("error") else 0), json.dumps(r, ensure_ascii=False, indent=1)
+
+
 def run_builtin(cap, rest, p, timeout):
     """Возможности самого Огонька, а не коннектора: справочник людей и реестр обязательств.
     Данные в рабочей папке (в пробном прогоне это её копия), в журнал пишется то же, что у коннекторов."""
@@ -461,6 +482,8 @@ def run_builtin(cap, rest, p, timeout):
             code, out = decisions_run(rest, p)
         elif cap == "touch":
             code, out = touch_run(p)
+        elif cap in ("meetings", "handover", "report"):
+            code, out = docs_run(cap, rest, p)
         elif cap == "approvals":
             import governance  # noqa: E402
             code, out = governance.approvals(sys.modules[__name__], rest, p)
@@ -681,7 +704,8 @@ def agent_status(p=None):
                     nxt = t.isoformat(timespec="minutes")
                     break
         out.append({"id": name, "title": s["title"], "on": s["on"], "last": last.get(name), "next": nxt})
-    day = ["morning-briefing", "meeting-prep", "meeting-card", "after-call", "bot-inbox", "evening-review", "weekly-review", "channels-digest"]
+    day = ["morning-briefing", "meeting-prep", "meeting-card", "after-call", "bot-inbox", "evening-review", "weekly-review",
+           "weekly-report", "channels-digest"]
     return sorted(out, key=lambda a: (day.index(a["id"]) if a["id"] in day else len(day), a["title"]))  # в порядке дня
 
 
@@ -966,8 +990,11 @@ def prune_logs(logroot):
 def cmd_agent(args):
     if not args:
         sys.exit("brief agent <агент> [force] [dry]; список: brief agents")
-    name, dry = args[0], "dry" in args[1:]
-    force = dry or "force" in args[1:]
+    flags = [x.lstrip("-") for x in args[1:]]
+    if set(flags) - {"dry", "force"}:  # опечатка во флаге не должна превращать пробу в настоящий прогон
+        sys.exit(f"неизвестный флаг: {' '.join(args[1:])}; можно: force, dry")
+    name, dry = args[0], "dry" in flags
+    force = dry or "force" in flags
     p = load_profile()
     files = agent_files(p)
     if name not in files:
@@ -1129,9 +1156,41 @@ def cmd_agent(args):
 MEETING_CARD = "meeting-card.json"  # в STATE: по каким встречам карточка уже пришла
 
 
+def md_to_tg(text):
+    """Документ Огонька (заголовки «#», пункты «- ») в разметку бота: заголовки жирным, пункты с «• »."""
+    import html as H
+    out = []
+    for line in text.splitlines():
+        if line.startswith("#"):
+            out.append(f"<b>{H.escape(line.lstrip('#').strip())}</b>")
+        elif line.startswith("- "):
+            out.append("• " + H.escape(line[2:]))
+        else:
+            out.append(H.escape(line))
+    return "\n".join(out).strip()
+
+
+def weekly_report_agent(p, say, dry=False):
+    """weekly-report: черновик отчёта наверх за неделю в «Отчёты» и в бота. Пробный прогон только показывает текст."""
+    ui, _ = core_ui()
+    sh = board_sh()
+    if dry:
+        import decisions as D  # noqa: E402
+        import report as R  # noqa: E402
+        b = ui.board(sh)
+        start, end = R.week_bounds(datetime.now().date())
+        return 0, R.weekly(b, D.protocols(base_workspace(p), p.get("name", "")), start, end, b.get("unowned") or [], b.get("team") or [])
+    r = ui.weekly_report(sh, 7)
+    code = notify(md_to_tg(r["text"]) + f"\n\n<i>Черновик: {r['path']}. Поправьте и отправьте сами.</i>", p, kind="")
+    say(f"отчёт: {r['path']}" + ("" if code == 0 else ", бот не ответил"))
+    return 0, f"отчёт за неделю: {r['path']}"
+
+
 def run_builtin_agent(kind, p, say, dry=False):
     """Агенты без модели. meeting-card: за 3-8 минут до встречи карточка в бота: кто, что обещали друг другу,
     последнее письмо или сообщение, открытый вопрос. Пробный прогон собирает карточку ближайшей встречи и не шлёт."""
+    if kind == "weekly-report":
+        return weekly_report_agent(p, say, dry)
     if kind != "meeting-card":
         return 1, f"нет такого встроенного агента: {kind}"
     ui, focus = core_ui()

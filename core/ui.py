@@ -145,6 +145,7 @@ def board(sh):
         jobs["done"] = lambda: sh(["run", "tasks", "done", "60"], 90)  # 60 дней: надёжность команды по закрытым
     if "calendar" in caps:
         jobs["calendar"] = lambda: sh(["run", "calendar", "72", "0"], 90)
+        jobs["calendar_wide"] = lambda: sh(["run", "calendar", str(MW_AHEAD * 24), str(MW_BACK * 24)], 90)
     r = run_parallel(jobs)
     w = ws()
     book = P.Book(w, p.get("name", ""))
@@ -168,33 +169,13 @@ def board(sh):
         v["done"] = t.get("completed", "")
         done.append(v)
 
-    sk = {frozenset(P.skeleton(w) for w in n.split()): n for n in names if len(n.split()) >= 2}
-    def ru(a):  # «Orlov Pavel» из Exchange = «Павел Орлов» из справочника
-        a = re.sub(r"\s*\(.*?\)", "", a or "").strip()
-        return sk.get(frozenset(P.skeleton(w) for w in a.split()), a)
-    def plain(a):  # «Muzharov Dmitriy (принял)»: календарь дописывает ответ участника в скобках
-        return re.sub(r"\s*\(.*?\)", "", a or "").strip()
-    meets = []
-    cal = r.get("calendar") if isinstance(r.get("calendar"), dict) else {}
-    for e in cal.get("events", []) or []:
-        if e.get("canceled"):
-            continue
-        att, mails = [plain(a) for a in e.get("attendees") or []], e.get("attendee_emails") or []
-        org, me = plain(e.get("organizer", "")), plain(e.get("me"))
-        org_mail = mails[att.index(org)] if org in att and att.index(org) < len(mails) else (org if "@" in org else "")
-        emails = [mails[i] for i, a in enumerate(att) if a != me and i < len(mails) and "@" in str(mails[i])]
-        meets.append({"title": e.get("title", ""), "start": e.get("start", ""), "end": e.get("end", ""),
-                      "all_day": e.get("all_day", False), "organizer_email": org_mail, "emails": emails,
-                      "i_organize": bool(org) and org == me,
-                      "people": [ru(a) for a in att if a != me],
-                      "organizer": ru(e.get("organizer", "")),
-                      "links": [html.unescape(x) for x in e.get("links") or []],  # из заметок встречи приходит «&amp;»
-                      "location": e.get("location", ""), "my_status": e.get("my_status", "")})
+    meets = [meeting_view(e, names) for e in ((r.get("calendar") if isinstance(r.get("calendar"), dict) else {}).get("events") or [])
+             if not e.get("canceled")]
 
     prom = [commit_view(x) for x in reg.items if x.get("status") in ("open", "check")]
     appr = r.get("approvals") if isinstance(r.get("approvals"), dict) else {}
     lists = tl.get("lists") or sorted((tl.get("open_by_list") or {}).keys())
-    errors = {k: v["error"] for k, v in r.items() if isinstance(v, dict) and v.get("error")}
+    errors = {k: v["error"] for k, v in r.items() if isinstance(v, dict) and v.get("error") and k != "calendar_wide"}
     b = {"today": today, "now": datetime.now().isoformat(timespec="minutes"), "owner": p.get("name", ""),
             "tasks": tasks, "done": done, "meetings": meets, "promises": prom,
             "approvals": appr.get("ждут", []), "lists": [x for x in lists if x != "Брифинг"],
@@ -212,9 +193,41 @@ def board(sh):
     b["unowned"] = D.unowned(D.protocols(w, p.get("name", "")), tasks + [{**x, "done": True} for x in done],
                              st.get("decided") or {}, date.fromisoformat(today))
     b["touch"] = touch(sh, prom)
+    import meetings as M
+    wide = r.get("calendar_wide") if isinstance(r.get("calendar_wide"), dict) else {}
+    b["meet_check"] = M.check(wide.get("events") or [], D.protocols(w, p.get("name", "")), st.get("meet_hide") or {})
+    ru = by_book(names)
+    for m in b["meet_check"]:  # в карточке и в приветствии черновика имя по-русски
+        m["organizer"] = ru(m["organizer"])
     b["ms"] = int((time.time() - t0) * 1000)
     _last.update(at=time.time(), board=b)
     return b
+
+
+def plain(a):
+    """«Muzharov Dmitriy (принял)»: календарь дописывает ответ участника в скобках."""
+    return re.sub(r"\s*\(.*?\)", "", a or "").strip()
+
+
+def by_book(names):
+    """Имя из Exchange по справочнику: «Orlov Pavel» = «Павел Орлов»; кого нет в справочнике, как пришёл."""
+    sk = {frozenset(P.skeleton(w) for w in n.split()): n for n in names if len(n.split()) >= 2}
+    return lambda a: sk.get(frozenset(P.skeleton(w) for w in plain(a).split()), plain(a))
+
+
+def meeting_view(e, names):
+    """Встреча для окна и документов: участники по справочнику, без владельца."""
+    ru = by_book(names)
+    att, mails = [plain(a) for a in e.get("attendees") or []], e.get("attendee_emails") or []
+    org, me = plain(e.get("organizer", "")), plain(e.get("me"))
+    org_mail = mails[att.index(org)] if org in att and att.index(org) < len(mails) else (org if "@" in org else "")
+    emails = [mails[i] for i, a in enumerate(att) if a != me and i < len(mails) and "@" in str(mails[i])]
+    return {"title": e.get("title", ""), "start": e.get("start", ""), "end": e.get("end", ""),
+            "all_day": e.get("all_day", False), "organizer_email": org_mail, "emails": emails,
+            "i_organize": bool(org) and org == me, "people": [ru(a) for a in att if a != me],
+            "organizer": ru(e.get("organizer", "")),
+            "links": [html.unescape(x) for x in e.get("links") or []],  # из заметок встречи приходит «&amp;»
+            "location": e.get("location", ""), "my_status": e.get("my_status", "")}
 
 
 _last = {"at": 0, "board": None}   # последняя доска: карточке встречи не нужно ждать её заново
@@ -424,6 +437,18 @@ def api(name, body, sh):
     if name == "decided":  # договорённость без хозяина разобрана: взял себе, поручил или не нужно
         remember("decided", str(body.get("key", "")), bool(body.get("back")))
         return {"ok": True}
+    if name == "meet_hide":  # «Оставить» по встрече или «не спрашивать» про всю серию
+        remember("meet_hide", str(body.get("key", ""))[:300], bool(body.get("back")))
+        return {"ok": True}
+    if name == "meet_draft":
+        return meet_draft(sh, str(body.get("key", "")), str(body.get("kind", "")), str(body.get("deputy") or "")[:100])
+    if name == "handover":
+        return handover(sh, str(body.get("end") or ""), str(body.get("person") or ""), bool(body.get("draft")))
+    if name == "report":
+        r = weekly_report(sh, int(body.get("days") or 7))
+        if not r.get("error"):
+            open_file(r["path"])
+        return r
     if name == "touch":
         return {"people": touch(sh, None, bool(body.get("refresh"))), "running": _touch["running"]}
     if name in ("silent", "silent_hide", "nudge", "delegate", "move_meeting", "open_url"):
@@ -478,6 +503,73 @@ def silent(sh, refresh=False):
             x = {**x, "nudged": nudged[x["key"]]}
         items.append(x)
     return {"items": items, "at": cache.get("at", ""), "errors": cache.get("errors", {}), "running": _scan["running"]}
+
+
+MW_AHEAD, MW_BACK = 8, 60   # встречи без смысла: неделя вперёд, история серий за два месяца
+
+
+def meet_draft(sh, key, kind, deputy=""):
+    """Черновик организатору встречи без смысла: попросить повестку, прислать заместителя или отказаться."""
+    import meetings as M
+    if kind not in ("agenda", "deputy", "decline"):
+        return {"error": "черновик: agenda, deputy или decline"}
+    m = next((x for x in (last_board(sh).get("meet_check") or []) if x["key"] == key), None)
+    if not m:
+        return {"error": "встреча не нашлась, обновите окно"}
+    text = M.draft_text(kind, m, owner_name(), deputy)
+    if not m.get("organizer_email"):
+        return {"error": "у встречи нет адреса организатора", "text": text}
+    ok, why = saved(draft(sh, [m["organizer_email"]], M.subject(kind, m), text))
+    return {"draft": True, "text": text} if ok else {"error": why, "text": text}
+
+
+def write_doc(folder, name, text):
+    """Документ в рабочую папку: «Передача/…», «Отчёты/…». Имя без запрещённых в файлах знаков."""
+    d = ws() / folder
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / (re.sub(r'[\\/:*?"<>|]+', " ", name).strip() + ".md")
+    tmp = P.tmp_path(f)
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(f)
+    return f"{folder}/{f.name}"
+
+
+def handover(sh, end, person="", make_draft=False):
+    """Пакет передачи дел до даты end: файл в «Передача», по желанию черновик письма заместителю."""
+    import report as R
+    try:
+        stop = date.fromisoformat(end[:10])
+    except ValueError:
+        return {"error": "нужна дата, до которой передаются дела"}
+    today = date.today()
+    if stop < today:
+        return {"error": "дата уже прошла"}
+    p = book().get(person) if person else None
+    to = p["name"] if p else person
+    cal = sh(["run", "calendar", str(((stop - today).days + 1) * 24), "0"], 90)
+    b = board(sh)
+    names = [x["name"] for x in b.get("people") or []]
+    events = [meeting_view(e, names) for e in cal.get("events") or [] if not e.get("canceled")] \
+        if isinstance(cal, dict) and not cal.get("error") else None
+    text = R.handover(b, owner_name(), to, today.isoformat(), stop.isoformat(), b.get("unowned") or [], b.get("touch") or [], events)
+    path = write_doc("Передача", f"{today.isoformat()} {to or 'заместителю'}", text)
+    out = {"path": path, "text": text}
+    if make_draft and p and p.get("emails"):
+        ok, why = saved(draft(sh, p["emails"][:1], f"Передача дел: {R.period(today.isoformat(), stop.isoformat())}", text))
+        out["draft"] = ok
+        if not ok:
+            out["draft_error"] = why
+    return out
+
+
+def weekly_report(sh, days=7):
+    """Отчёт наверх за последние дни: черновик в «Отчёты», правит и отправляет владелец."""
+    import decisions as D
+    import report as R
+    b = board(sh)
+    start, end = R.week_bounds(date.fromisoformat(b["today"]), max(1, min(days, 31)))
+    text = R.weekly(b, D.protocols(ws(), owner_name()), start, end, b.get("unowned") or [], b.get("team") or [])
+    return {"path": write_doc("Отчёты", f"{end} отчёт за {R.period(start, end)}", text), "text": text}
 
 
 TOUCH = "ui-touch.json"
