@@ -31,7 +31,18 @@ function run(argv) {
     boxes.forEach(box => {
       let msgs = [];
       const dateField = argv[2] === 'sent' ? 'dateSent' : 'dateReceived';
-      try { msgs = box.messages.whose({ [dateField]: { _greaterThan: since } })(); } catch (e) { console.log(`папка пропущена: ${accName}: ${e}`); return; }
+      let spec = null;
+      try { spec = box.messages.whose({ [dateField]: { _greaterThan: since } }); msgs = spec(); } catch (e) { console.log(`папка пропущена: ${accName}: ${e}`); return; }
+      // С фильтром отправителей и темы всей папки берём одним запросом к Почте, а не по письму: на двух неделях
+      // входящих это секунды вместо минут. Если папка изменилась между запросами (длины разные), фильтруем по письму.
+      if (filter && msgs.length) {
+        try {
+          const senders = spec.sender(), subjects = spec.subject();
+          if (senders.length === msgs.length && subjects.length === msgs.length) {
+            msgs = msgs.filter((m, i) => filter.test(senders[i] + ' ' + subjects[i]));
+          }
+        } catch (e) {}
+      }
       msgs.forEach(m => {
         // Почта синхронизирует ящик, пока мы читаем: письмо, найденное поиском, может уже уйти в другую папку
         // или удалиться («Не удается получить объект», -1728). Такое письмо пропускаем, остальные читаем.

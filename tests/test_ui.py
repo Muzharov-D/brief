@@ -73,6 +73,10 @@ class Person(unittest.TestCase):
         self.assertEqual(self.who("Написать Смирновой"), "Анна Смирнова")
         self.assertEqual(self.who("Сделать то, о чём просил Никитин"), "Олег Никитин")
 
+    def test_latin_name_matches_book(self):  # Exchange пишет «Nikitin Oleg», «Evgeniy»: это те же люди из справочника
+        for a, b in (("Evgeniy", "Евгений"), ("Dmitriy", "Дмитрий"), ("Anastasiia", "Анастасия"), ("Nikitin", "Никитин")):
+            self.assertEqual(ui.P.skeleton(a), ui.P.skeleton(b))
+
     def test_from_chat(self):
         self.assertEqual(self.who("Ответить про смету", "Где: Telegram, Ivan Petrov"), "Ivan Petrov")
 
@@ -261,6 +265,77 @@ class Leader(unittest.TestCase):
 
     def test_person_not_a_verb(self):
         self.assertEqual(ui.person_of({"title": "Написать Орлову: как поставить пак"}, {}, ["Павел Орлов"]), "Павел Орлов")
+
+
+class Focus(unittest.TestCase):
+    """Три главных дела и карточка перед встречей (core/focus.py)."""
+    def board(self):
+        today = "2026-12-01"
+        t = lambda i, title, **k: {"id": i, "title": title, "who": "", "due": "", "time": "", "waiting": False, **k}  # noqa: E731
+        return {"today": today, "now": f"{today}T15:55",
+                "tasks": [t("1", "Купить бумагу", due="2026-11-28"),
+                          t("2", "Смета для склада", who="Ирина Седова", due="2026-11-27", promise={"mine": True}),
+                          t("3", "Позвонить в банк", due=today, time="17:00"),
+                          t("4", "Орлов: тезисы к созвону", who="Павел Орлов"),
+                          t("5", "Отчёт", due=today),
+                          t("6", "Седова: серия встреч", who="Ирина Седова", waiting=True, due="2026-11-20"),
+                          t("7", "Когда-нибудь", due="2026-12-09")],
+                "meetings": [{"title": "Sync", "start": f"{today}T16:00+03:00", "end": f"{today}T16:30+03:00",
+                              "people": ["Ирина Седова"], "links": ["https://teams.microsoft.com/x"], "emails": ["i.sedova@x.ru"]},
+                             {"title": "Орлов и склад", "start": f"{today}T18:00", "end": f"{today}T18:30", "people": [], "links": []},
+                             {"title": "Утро", "start": f"{today}T09:00", "end": f"{today}T09:30", "people": ["Анна Смирнова"], "links": []}],
+                "promises": [{"what": "Прислать ссылку на запись", "mine": False, "who": "Ирина Седова", "due": "2026-11-29", "status": "open",
+                              "task": {"id": "6"}}]}
+
+    def test_three(self):
+        import focus as F
+        r = F.pick(self.board())
+        self.assertEqual([x["id"] for x in r["three"]], ["2", "4", "3"])
+        self.assertIn("обещали Ирине Седовой, просрочено на 4 дня", r["three"][0]["why"])
+        self.assertIn("встреча с Ириной Седовой в 16:00", r["three"][0]["why"])
+        self.assertEqual(r["three"][1]["why"], "встреча с Павлом Орловым в 18:00")  # фамилия в теме встречи
+        self.assertEqual(r["rest"], 2)   # «Отчёт» и «Купить бумагу»; чужие и будущие не считаются
+        self.assertEqual([x["id"] for x in F.pick(self.board(), ["2"])["three"]], ["4", "3", "5"])
+
+    def test_two_per_person(self):
+        import focus as F
+        b = self.board()
+        b["tasks"] += [{"id": f"o{i}", "title": f"Орлову {i}", "who": "Павел Орлов", "due": "2026-11-20", "waiting": False} for i in range(3)]
+        three = F.pick(b)["three"]
+        self.assertEqual(sum(x["who"] == "Павел Орлов" for x in three), 2)
+
+    def test_card_soon_once(self):
+        import focus as F
+        b = self.board()
+        self.assertEqual([m["title"] for m in F.soon(b)], ["Sync"])
+        self.assertEqual(F.soon(b, [F.key(b["meetings"][0])]), [])
+        self.assertEqual(F.soon({**b, "now": "2026-12-01T15:50"}), [])  # за 10 минут ещё рано
+
+    def test_card_text(self):
+        import focus as F
+        b = self.board()
+        inbox = [{"from": "Ирина Седова <i.sedova@x.ru>", "received": "2026-11-30T11:20+03:00", "subject": "Тестовые данные",
+                  "body": "Добрый день! Данные готовы. Когда сможете посмотреть? От: кто-то старый", "replied": False},
+                 {"from": "Олег Никитин <o@x.ru>", "received": "2026-11-30T12:00", "subject": "Другое", "body": "Вопрос?"}]
+        chats = [{"type": "личный", "chat": "Ирина Седова", "unread": 2, "messages": [{"from": "Ирина", "text": "Секрет?", "at": "2026-12-01T10:00"}]}]
+        c = F.card(b, b["meetings"][0], inbox, chats, [], ["i.sedova@x.ru"])
+        self.assertEqual(c["minutes"], 5)
+        self.assertEqual([x["what"] for x in c["we"]], ["Смета для склада"])
+        self.assertEqual([x["what"] for x in c["they"]], ["Прислать ссылку на запись"])
+        self.assertEqual(c["last"]["subject"], "Тестовые данные")   # непрочитанный чат не читаем
+        self.assertEqual(c["question"]["text"], "Когда сможете посмотреть?")
+        text = F.text_of(c)
+        self.assertTrue(text.startswith("<b>Через 5 мин, 16:00: Sync</b>"))
+        self.assertIn("Смета для склада: просрочено на 4 дня", text)
+        self.assertIn(">Teams</a>", text)
+        self.assertNotIn("Секрет", text)
+        self.assertNotIn("\u2014", text)  # без длинного тире
+
+    def test_skip_api(self):
+        r = ui.api("focus_skip", {"id": "2"}, lambda *a: {})
+        self.assertEqual(r["skip"], ["2"])
+        r = ui.api("focus_skip", {"id": "2", "back": True}, lambda *a: {})
+        self.assertEqual(r["skip"], [])
 
 
 if __name__ == "__main__":

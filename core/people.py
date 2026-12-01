@@ -43,7 +43,7 @@ def skeleton(word):
     w = word.lower().replace("ё", "е")
     w = "".join(LAT.get(ch, ch) for ch in w)
     for a, b in (("iya", "ia"), ("kh", "h"), ("x", "ks"), ("w", "v"), ("ph", "f"), ("ck", "k"), ("iy", "i"),
-                 ("yi", "i"), ("ij", "i"), ("y", "i"), ("j", "i"), ("ie", "e")):
+                 ("yi", "i"), ("ij", "i"), ("y", "i"), ("j", "i"), ("ie", "e"), ("ii", "i")):  # Евгений = Evgeniy
         w = w.replace(a, b)
     return re.sub(r"[^a-z0-9]", "", w)
 

@@ -179,8 +179,9 @@ def board(sh):
         att, mails = e.get("attendees") or [], e.get("attendee_emails") or []
         org = e.get("organizer", "")
         org_mail = mails[att.index(org)] if org in att and att.index(org) < len(mails) else (org if "@" in org else "")
+        emails = [mails[i] for i, a in enumerate(att) if a != e.get("me") and i < len(mails) and "@" in str(mails[i])]
         meets.append({"title": e.get("title", ""), "start": e.get("start", ""), "end": e.get("end", ""),
-                      "all_day": e.get("all_day", False), "organizer_email": org_mail,
+                      "all_day": e.get("all_day", False), "organizer_email": org_mail, "emails": emails,
                       "i_organize": bool(org) and org == e.get("me"),
                       "people": [ru(a) for a in e.get("attendees") or [] if a != e.get("me")],
                       "organizer": ru(e.get("organizer", "")), "links": e.get("links") or [],
@@ -190,14 +191,55 @@ def board(sh):
     appr = r.get("approvals") if isinstance(r.get("approvals"), dict) else {}
     lists = tl.get("lists") or sorted((tl.get("open_by_list") or {}).keys())
     errors = {k: v["error"] for k, v in r.items() if isinstance(v, dict) and v.get("error")}
-    return {"today": today, "now": datetime.now().isoformat(timespec="minutes"), "owner": p.get("name", ""),
+    b = {"today": today, "now": datetime.now().isoformat(timespec="minutes"), "owner": p.get("name", ""),
             "tasks": tasks, "done": done, "meetings": meets, "promises": prom,
             "approvals": appr.get("ждут", []), "lists": [x for x in lists if x != "Брифинг"],
             "agent_lists": sorted(AGENT_LISTS), "default_list": st.get("list") or "",
             "people": [{"id": x["id"], "name": x["name"], "role": x.get("role", ""), "email": bool(x.get("emails"))}
                        for x in book.people if x.get("id") != "me"],
             "agents": brief.agent_status(), "can_update": "tasks" in caps and bound(p, "tasks") == "apple-reminders",
-            "errors": errors, "ms": int((time.time() - t0) * 1000)}
+            "errors": errors}
+    import focus as F
+    b["focus"] = F.rank(b)[:12]  # окно показывает первые три не отложенных, остальные на замену
+    b["focus_skip"] = (st.get("focus_skip") or {}).get(today, [])
+    b["ms"] = int((time.time() - t0) * 1000)
+    _last.update(at=time.time(), board=b)
+    return b
+
+
+_last = {"at": 0, "board": None}   # последняя доска: карточке встречи не нужно ждать её заново
+
+
+def last_board(sh, fresh=180):
+    if _last["board"] and time.time() - _last["at"] < fresh:
+        return _last["board"]
+    return board(sh)
+
+
+def focus_skip(task_id, back=False):
+    """«Не сегодня»: дело уходит из трёх главных до конца дня, его место занимает следующее."""
+    st = load_state()
+    today = date.today().isoformat()
+    ids = [x for x in (st.get("focus_skip") or {}).get(today, []) if x != task_id]
+    if not back:
+        ids.append(task_id)
+    st["focus_skip"] = {today: ids}
+    save_state(st)
+    return {"ok": True, "skip": ids}
+
+
+def meeting_card(sh, k):
+    """Карточка встречи для окна: та же, что приходит в бота за пять минут до начала."""
+    import focus as F
+    b = last_board(sh)
+    m = next((x for x in b.get("meetings") or [] if F.key(x) == k), None)
+    if not m:
+        b = board(sh)
+        m = next((x for x in b.get("meetings") or [] if F.key(x) == k), None)
+    if not m:
+        return {"error": "встреча не нашлась в календаре"}
+    b = {**b, "now": datetime.now().isoformat(timespec="minutes")}
+    return F.gather(sh, b, m, book())
 
 
 def bound(p, cap):
@@ -353,6 +395,10 @@ def api(name, body, sh):
     if name == "promise":  # обещание закрыть или снять
         act = "close" if body.get("action") == "close" else "drop"
         return sh(["run", "commitments", act, str(body.get("id", "")), body.get("text", "")], 60)
+    if name == "focus_skip":
+        return focus_skip(str(body.get("id", "")), bool(body.get("back")))
+    if name == "meeting_card":
+        return meeting_card(sh, str(body.get("key", "")))
     if name in ("silent", "silent_hide", "nudge", "delegate", "move_meeting", "open_url"):
         return leader_api(name, body, sh)
     if name == "approval":

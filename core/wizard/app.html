@@ -99,6 +99,28 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stro
 .listfoot{flex:none;height:40px;border-top:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 20px;color:var(--t3);font-size:12px;overflow:hidden;white-space:nowrap}
 .listfoot span{display:flex;align-items:center;gap:6px}
 .banner{margin:8px 20px 0;padding:8px 12px;border-radius:8px;background:var(--ember-soft);color:var(--ember-ink);font-size:12px}
+.focus{margin:12px 20px 4px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--line)}
+.focus .fh{display:flex;align-items:baseline;gap:8px;padding:12px 16px 4px;font-size:12px;color:var(--t2);font-weight:500}
+.focus .fh .c{margin-left:auto;color:var(--t3);font-weight:400}
+.fr{display:grid;grid-template-columns:16px 20px minmax(0,1fr) auto;column-gap:12px;align-items:center;padding:10px 16px;border-top:1px solid var(--line);cursor:default}
+.focus .fh + .fr{border-top:0}
+.fr.on{background:var(--sel);box-shadow:inset 2px 0 0 var(--ember)}
+.fr .num{color:var(--t3);text-align:center}
+.fr .tt{font-size:14px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fr .why{font-size:12px;color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fr .why.late{color:var(--late)}
+.fr .skip{opacity:0;transition:opacity .15s var(--ease)}
+.fr:hover .skip,.fr.on .skip{opacity:1}
+.bgd .r:not(.on){opacity:.62}.bgd .r:hover{opacity:1}
+.banner.meet{display:flex;width:calc(100% - 40px);align-items:center;gap:8px;text-align:left;background:var(--t1);color:#fff;cursor:pointer}
+.banner.meet .i{width:14px;height:14px}
+.banner.meet b{font-weight:500}
+.banner.meet .go{margin-left:auto;opacity:.7}
+.mc .ln{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line)}
+.mc .ln:first-child{border-top:0}
+.mc .ln .i{width:14px;height:14px;color:var(--t3);align-self:center}
+.mc .ln .d{color:var(--t3);white-space:nowrap}.mc .ln .d.late{color:var(--late)}
+.mc .list{background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--line);padding:4px 14px;margin-bottom:24px}
 .appr{display:grid;grid-template-columns:24px 1fr auto;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid var(--line)}
 .appr .acts{display:flex;gap:8px}
 
@@ -353,7 +375,7 @@ function filt(ts) { return tab === "mine" ? ts.filter(mine) : tab === "theirs" ?
 const sortT = (a, b) => (a.due || "9999").localeCompare(b.due || "9999") || (a.time || "99").localeCompare(b.time || "99") || a.title.localeCompare(b.title, "ru");
 
 function groups() {
-  const t0 = T(), ts = filt(open());
+  const t0 = T(), top = view === "today" ? new Set(focusThree().map(x => x.id)) : new Set(), ts = filt(open()).filter(t => !top.has(t.id));
   if (view === "today") {
     const late = ts.filter(t => t.due && t.due < t0 && !t.waiting).sort(sortT);
     const tod = ts.filter(t => t.due === t0 && !t.waiting).sort(sortT);
@@ -414,7 +436,7 @@ function renderList() {
     `<div class="appr"><span class="wait">${ic("hand")}</span><span>${esc(a.what)} <span class="mono" style="color:var(--t3)">№${a.n}</span></span><span class="acts"><button class="btn" data-appr="reject" data-n="${a.n}">Отменить</button><button class="btn pri" data-appr="confirm" data-n="${a.n}">Подтвердить</button></span></div>`).join("");
   body += gs.map(([title, ts, cls, ms]) => `<div class="grp ${cls || ""}">${esc(title)} <span class="c mono">${ts.length || ""}</span>${ms && ms.length ? `<span class="meets">${ms.slice(0, 3).map(e => `${hm(e.start)} ${esc(e.title)}`).join(" · ")}${ms.length > 3 ? ` +${ms.length - 3}` : ""}</span>` : ""}</div>${ts.map(row).join("")}`).join("");
   if (view === "silent") body = silentRows();
-  if (view === "today") { const L = dayLoad(addD(T(), 1)); if (L.over) body = `<button class="banner warn" data-goto-day="1">Завтра перегруз: ${esc(L.reasons.join(", "))}. Посмотреть день</button>` + body; }
+  if (view === "today") { const L = dayLoad(addD(T(), 1)); body = meetBanner() + focusBlock() + (body ? `<div class="bgd">${body}</div>` : "") + (L.over ? `<button class="banner warn" data-goto-day="1">Завтра перегруз: ${esc(L.reasons.join(", "))}. Посмотреть день</button>` : ""); }
   if (!body) body = `<div class="empty"><b>${{silent: "Все ответили", inbox: "Всё разобрано", today: "На сегодня всё", log: "Пока пусто"}[view] || "Здесь пусто"}</b>${view === "inbox" ? "Новые задачи из почты, созвонов и чатов появятся здесь" : view === "silent" ? (S.running ? "Ищу в почте и Telegram…" : "Огонёк смотрит ваши письма и личные чаты Telegram за две недели") : ""}</div>`;
   $("#mid").className = "list";
   $("#mid").innerHTML = `<div class="bar"><h1>${esc(head)}</h1><span class="sub">${esc(sub)}</span>${tabs}</div>
@@ -428,11 +450,12 @@ function renderList() {
   q.onkeydown = (e) => { if (e.key === "Enter" && q.value.trim()) { e.preventDefault(); quickAdd(q.value); } if (e.key === "Escape") { q.value = ""; showParse(""); q.blur(); } };
 }
 
-function visible() { return [...document.querySelectorAll("#rows .r, .pile .x, .lane .task")].map(e => e.dataset.id).filter(Boolean); }
+function visible() { return [...document.querySelectorAll("#rows .fr, #rows .r, .pile .x, .lane .task")].map(e => e.dataset.id).filter(Boolean); }
 
 async function renderInsp() {
   const R = $("#right");
   if (sel && sel.startsWith("s:")) return renderSilentCard();
+  if (sel && sel.startsWith("m:")) return renderMeetCard();
   const t = sel && byId(sel);
   if (!t) { if (view === "day") return renderDayRight(); R.innerHTML = `<div class="nosel"><div><div class="big">Выберите задачу</div><div class="keys"><span class="kbd">↑ ↓</span><span>переход</span><span class="kbd">␣</span><span>готово</span><span class="kbd">T</span><span>на сегодня</span><span class="kbd">⇧→</span><span>на завтра</span><span class="kbd">⌘K</span><span>найти</span></div></div></div>`; return; }
   const p = t.promise, [d, dc] = dueCell(t);
@@ -539,6 +562,80 @@ function renderDayRight() {
       : `<div class="ledger"><div class="p" style="color:var(--t3)"><span></span><span>Встреч с людьми, которым вы что-то обещали, на эти дни нет</span></div></div>`}</div>`;
 }
 
+
+// ---------- три главных дела и встреча скоро ----------
+const FS = new Set();  // «Не сегодня» в этом окне, пока доска не обновилась
+function focusThree() {
+  if (!B || tab === "theirs") return [];
+  const skip = new Set([...(B.focus_skip || []), ...FS]), live = new Set(open().map(t => t.id));
+  const per = {}, out = [];  // как focus.top: дел одного человека среди трёх не больше двух
+  for (const x of (B.focus || []).filter(x => !skip.has(x.id) && live.has(x.id))) {
+    const k = (x.who || "").split(/\s+/).filter(Boolean).pop() || "";
+    if (k && (per[k] || 0) >= 2) continue;
+    out.push(x); if (k) per[k] = (per[k] || 0) + 1;
+    if (out.length === 3) break;
+  }
+  return out;
+}
+function focusBlock() {
+  const three = focusThree();
+  if (!three.length) return "";
+  const ids = new Set(three.map(x => x.id)), rest = open().filter(t => !t.waiting && t.due && t.due <= T() && !ids.has(t.id)).length;
+  return `<div class="focus"><div class="fh">Три главных дела<span class="c">${rest > 0 ? `остальное фоном: ${rest}` : ""}</span></div>
+    ${three.map((x, i) => { const t = byId(x.id) || x;
+      return `<div class="fr${x.id === sel ? " on" : ""}${t._done ? " gone" : ""}" data-id="${esc(x.id)}"><button class="chk${t._done ? " done" : ""}" data-done="${esc(x.id)}" title="Готово"></button><span class="num mono">${i + 1}</span>
+      <div style="min-width:0"><div class="tt">${esc(bare(t))}</div><div class="why${x.late ? " late" : ""}">${esc(x.why)}</div></div>
+      <button class="btn skip" data-skip="${esc(x.id)}">Не сегодня</button></div>`; }).join("")}</div>`;
+}
+const mkey = (m) => `${m.start.slice(0, 16)}|${m.title}`;
+function meetSoon() {
+  const now = new Date();
+  return (B.meetings || []).filter(m => !m.all_day && m.start.slice(0, 10) === T() && (m.people.length || m.links.length))
+    .map(m => ({m, a: (new Date(m.start.slice(0, 16)) - now) / 6e4, b: (new Date((m.end || m.start).slice(0, 16)) - now) / 6e4}))
+    .filter(x => x.a <= 15 && x.b > 0).sort((p, q) => p.a - q.a)[0];
+}
+function meetBanner() {
+  const x = meetSoon(); if (!x) return "";
+  meetCard(mkey(x.m));  // собрать заранее: почта читается до полуминуты
+  const n = Math.round(x.a), who = x.m.people.slice(0, 2).join(", ") + (x.m.people.length > 2 ? ` и ещё ${x.m.people.length - 2}` : "");
+  return `<button class="banner meet" data-card="${esc(mkey(x.m))}">${ic("video")}<span><b>${n > 0 ? `Через ${n} мин` : "Идёт сейчас"}, ${hm(x.m.start)}: ${esc(x.m.title)}</b>${who ? `, ${esc(who)}` : ""}</span><span class="go">Готов к встрече</span></button>`;
+}
+const MC = {};  // карточки встреч по ключу встречи: {t, c} готовый ответ ui_meeting_card или {p} запрос в пути
+function meetCard(k) {
+  const x = MC[k];
+  if (x && (x.p || Date.now() - x.t < 180000)) return x.p || Promise.resolve(x.c);
+  const p = call("ui_meeting_card", {key: k}).catch(e => ({error: e.message})).then(c => { MC[k] = {t: Date.now(), c}; return c; });
+  MC[k] = {p};
+  return p;
+}
+async function renderMeetCard() {
+  const k = sel.slice(2), m = (B.meetings || []).find(x => mkey(x) === k);
+  if (!m) { sel = null; return renderInsp(); }
+  const R = $("#right"), head = `<div class="top">${ic("video")}<span>Готов к встрече</span></div>`;
+  const c = MC[k] && !MC[k].p && Date.now() - MC[k].t < 180000 ? MC[k].c : null;
+  const n = Math.round((new Date(m.start.slice(0, 16)) - new Date()) / 6e4);
+  const intro = `<h2>${esc(m.title)}</h2><dl class="fields"><dt>Когда</dt><dd class="mono">${hm(m.start)}–${hm(m.end)}${n > 0 ? `, через ${n} мин` : ""}</dd>
+    ${m.people.length ? `<dt>С кем</dt><dd style="flex-wrap:wrap">${esc(m.people.join(", "))}</dd>` : ""}
+    ${m.links.length ? `<dt>Ссылка</dt><dd><a href="${esc(m.links[0])}" target="_blank" rel="noopener">${esc(/teams\./i.test(m.links[0]) ? "Teams" : /zoom\./i.test(m.links[0]) ? "Zoom" : /telemost/i.test(m.links[0]) ? "Телемост" : "Открыть")}</a></dd>` : m.location ? `<dt>Где</dt><dd>${esc(m.location)}</dd>` : ""}</dl>`;
+  if (!c) {
+    R.innerHTML = `${head}<div class="body">${intro}<div class="quote"><div class="ctx">Собираю обещания, письма и сообщения…</div></div></div>`;
+    await meetCard(k);
+    if (sel === "m:" + k) renderMeetCard();
+    return;
+  }
+  if (c.error) { R.innerHTML = `${head}<div class="body">${intro}<div class="banner" style="margin:0">${esc(c.error)}</div></div>`; return; }
+  const many = c.people.length > 1;
+  const lines = (xs, i) => `<div class="list">${xs.map(x => `<div class="ln">${ic(i)}<span>${esc(x.what)}${many ? ` <span style="color:var(--t3)">${esc(x.who)}</span>` : ""}</span><span class="d mono${/^просроч/.test(x.status) ? " late" : ""}">${esc(x.status.replace(/^просрочено на /, "−").replace(/ (день|дня|дней)$/, " дн"))}</span></div>`).join("")}</div>`;
+  const when = (at) => at ? `${at.slice(8, 10)}.${at.slice(5, 7)} ${at.slice(11, 16)}` : "";
+  const L = c.last, Q = c.question;
+  R.innerHTML = `${head}<div class="body mc">${intro}
+    ${c.we.length ? `<div class="h3">Вы обещали</div>${lines(c.we, "up")}` : ""}
+    ${c.they.length ? `<div class="h3">Вам обещали</div>${lines(c.they, "down")}` : ""}
+    ${L ? `<div class="h3">${L.via === "mail" ? "Последнее письмо" : "Последнее в Telegram"}</div><div class="quote"><div class="ctx">${ic(L.via === "mail" ? "mail" : "msg")}${esc(L.mine ? "вы" : L.who)}, ${esc(when(L.at))}${L.subject ? `, «${esc(L.subject)}»` : ""}</div>${L.text ? `<div class="txt">${esc(L.text)}</div>` : ""}</div>` : ""}
+    ${Q ? `<div class="h3">Открытый вопрос</div><div class="quote"><div class="ctx">${esc(Q.mine ? `Вы спросили ${when(Q.at)}, ответа нет` : `${Q.who}, ${Q.via === "mail" ? "письмо" : "Telegram"} ${when(Q.at)}, без ответа`)}</div><div class="line key"><span>${esc(Q.text)}</span></div></div>` : ""}
+    ${!c.we.length && !c.they.length && !L && !Q ? `<div class="quote"><div class="ctx">Обещаний, писем и вопросов по участникам не нашёл</div></div>` : ""}
+    ${c.errors ? `<div class="banner" style="margin:0">${esc(Object.entries(c.errors).map(([k, v]) => `${k === "mail" ? "Почта" : "Telegram"}: ${v}`).join("; "))}</div>` : ""}</div>`;
+}
 
 // ---------- кто молчит ----------
 function silentRows() {
@@ -772,6 +869,8 @@ document.addEventListener("click", (e) => {
   const dd = e.target.closest("[data-day]"); if (dd) { dayOff = +dd.dataset.day === 0 ? 0 : dayOff + +dd.dataset.day; sel = null; draw(); return; }
   const gd = e.target.closest("[data-goto-day]"); if (gd) { view = "day"; dayOff = +gd.dataset.gotoDay; sel = null; draw(); return; }
   const nu = e.target.closest("[data-nudge]"); if (nu) { nudge(nu); return; }
+  const sk = e.target.closest("[data-skip]"); if (sk) { const id = sk.dataset.skip; FS.add(id); if (sel === id) sel = null; draw(); call("ui_focus_skip", {id}); toast("Убрано из главных на сегодня"); return; }
+  const mc = e.target.closest("[data-card]"); if (mc) { sel = "m:" + mc.dataset.card; draw(true); renderInsp(); return; }
   const hd = e.target.closest("[data-hide]"); if (hd) { call("ui_silent_hide", {key: hd.dataset.hide}); S.items = S.items.filter(x => x.key !== hd.dataset.hide); sel = null; draw(); toast("Больше не напоминаю об этом"); return; }
   const wt = e.target.closest("[data-towait]"); if (wt) { const x = S.items.find(i => i.key === wt.dataset.towait); if (x) call("ui_add", {title: `${x.who.split(" ").slice(-1)[0]}: ${x.ask}`.slice(0, 200), list: "Жду от других", due: addD(T(), 2)}).then(r => { toast(r.error || "Добавлено в «Мне должны»", !!r.error); load(true); }); return; }
   const mv = e.target.closest("[data-move]"); if (mv) { const [st, ...tt] = mv.dataset.move.split("|"); const ev = (B.meetings || []).find(x => x.start === st && x.title === tt.join("|")); if (ev) { mv.disabled = true; call("ui_move_meeting", {event: ev}).then(r => toast(r.error ? `Черновик не сохранился: ${r.error}` : "Черновик письма организатору лежит в Почте", !!r.error)); } return; }

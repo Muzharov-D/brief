@@ -374,7 +374,39 @@ def run_connector(cap, rest, p, timeout):
         return 1, json.dumps({"error": str(e)}, ensure_ascii=False), ""
 
 
-BUILTIN = {"people": "справочник людей", "commitments": "реестр обязательств", "approvals": "подтверждения владельца"}
+BUILTIN = {"people": "справочник людей", "commitments": "реестр обязательств", "approvals": "подтверждения владельца",
+           "focus": "три главных дела на сегодня"}
+
+
+def board_sh(ui=False):
+    """Команда brief run для доски окна (core/ui.py) внутри этого процесса: ответ JSON, ошибка тоже JSON."""
+    def sh(args, timeout=300):
+        code, out = cmd_run(list(args[1:]), capture=True, timeout=timeout)
+        try:
+            return json.loads(out)
+        except ValueError:
+            return {"error": (out or "").strip()[-300:] or f"код {code}"}
+    return sh
+
+
+def core_ui():
+    """Доска окна и фокус дня из ядра: ui.py импортирует brief, пусть это будет этот же модуль."""
+    sys.path.insert(0, str(CORE))
+    sys.modules.setdefault("brief", sys.modules[__name__])
+    import ui  # noqa: E402
+    import focus  # noqa: E402
+    return ui, focus
+
+
+def focus_today():
+    """brief run focus: три главных дела на сегодня с причиной и сколько дел остаётся фоном."""
+    ui, focus = core_ui()
+    b = ui.board(board_sh())
+    out = focus.pick(b, b.get("focus_skip") or [])
+    out["three"] = [{k: x[k] for k in ("title", "who", "due", "time", "why")} for x in out["three"]]
+    if b.get("errors"):
+        out["errors"] = b["errors"]
+    return 0, json.dumps(out, ensure_ascii=False, indent=1)
 
 
 def run_builtin(cap, rest, p, timeout):
@@ -389,7 +421,9 @@ def run_builtin(cap, rest, p, timeout):
         rest = unmask_args(rest, p)
     try:
         ws.mkdir(parents=True, exist_ok=True)
-        if cap == "approvals":
+        if cap == "focus":
+            code, out = focus_today()
+        elif cap == "approvals":
             import governance  # noqa: E402
             code, out = governance.approvals(sys.modules[__name__], rest, p)
         elif cap == "people":
@@ -609,7 +643,7 @@ def agent_status(p=None):
                     nxt = t.isoformat(timespec="minutes")
                     break
         out.append({"id": name, "title": s["title"], "on": s["on"], "last": last.get(name), "next": nxt})
-    day = ["morning-briefing", "meeting-prep", "after-call", "bot-inbox", "evening-review", "weekly-review", "channels-digest"]
+    day = ["morning-briefing", "meeting-prep", "meeting-card", "after-call", "bot-inbox", "evening-review", "weekly-review", "channels-digest"]
     return sorted(out, key=lambda a: (day.index(a["id"]) if a["id"] in day else len(day), a["title"]))  # в порядке дня
 
 
@@ -733,7 +767,7 @@ def agent_settings(name, md, p):
     return {"title": h.get("title", name), "schedule": a.get("schedule", h.get("schedule", "")),
             "on": a.get("on", False), "runtime": a.get("runtime") or p.get("runtime") or {"kind": "codex"},
             "source": "свой" if md.parent.name == "Агенты" else "стандартный", "description": h.get("description", ""),
-            "fallback": h.get("fallback", ""), "needs": h.get("needs", "")}
+            "fallback": h.get("fallback", ""), "needs": h.get("needs", ""), "builtin": h.get("builtin", "")}
 
 
 def render(md, p):
@@ -943,6 +977,14 @@ def cmd_agent(args):
                 dry_report(name, s, 1, "Этому агенту нужны ваши чаты Telegram, а их чтение не подключено. "
                                        "Подключить: вкладка «Доступы», «Подключить чаты Telegram».", snap)
             return
+        if s.get("builtin"):  # агент без модели: всё делает сам Огонёк
+            code, text = run_builtin_agent(s["builtin"], p, say, dry)
+            say(text.splitlines()[0] if text else "готово")
+            if code or dry or text.startswith("карточка"):  # пустые проверки каждые 5 минут журнал не засоряют
+                audit("finish", ok=code == 0, runtime="без модели", **({"dry": True} if dry else {}))
+            if dry:
+                dry_report(name, s, code, text, snap)
+            return
         sys.path.insert(0, str(CORE))
         import gate  # noqa: E402
         if name == "meeting-prep" and not dry:
@@ -1044,6 +1086,56 @@ def cmd_agent(args):
             lock.rmdir()
         except OSError:
             pass
+
+
+MEETING_CARD = "meeting-card.json"  # в STATE: по каким встречам карточка уже пришла
+
+
+def run_builtin_agent(kind, p, say, dry=False):
+    """Агенты без модели. meeting-card: за 3-8 минут до встречи карточка в бота: кто, что обещали друг другу,
+    последнее письмо или сообщение, открытый вопрос. Пробный прогон собирает карточку ближайшей встречи и не шлёт."""
+    if kind != "meeting-card":
+        return 1, f"нет такого встроенного агента: {kind}"
+    ui, focus = core_ui()
+    sh = board_sh()
+    stf = STATE / MEETING_CARD
+    try:
+        sent = json.loads(stf.read_text(encoding="utf-8")).get("sent", [])
+    except (OSError, ValueError):
+        sent = []
+    if not dry:  # сначала дешёвый взгляд в календарь: доску и почту собираем, только когда встреча правда скоро
+        cal = sh(["run", "calendar", "1"], 120)
+        if cal.get("error"):
+            return 1, f"календарь: {cal['error']}"
+        now = datetime.now()
+        near = [e for e in cal.get("events") or [] if not e.get("canceled") and not e.get("all_day")
+                and f"{e.get('start', '')[:16]}|{e.get('title', '')}" not in sent
+                and focus.L.parse_at(e.get("start")) and
+                focus.CARD_FROM * 60 <= (focus.L.parse_at(e["start"]) - now).total_seconds() < focus.CARD_TO * 60]
+        if not near:
+            return 0, f"встреч через {focus.CARD_FROM}-{focus.CARD_TO} минут нет"
+    b = ui.board(sh)
+    if dry:
+        ms = [m for m in focus.meets_today(b) if m.get("people") or m.get("links")][:1]
+        if not ms:
+            return 0, "Сегодня больше нет встреч с людьми: карточку собрать не по чему."
+    else:
+        ms = focus.soon(b, sent)
+    out = []
+    for m in ms:
+        c = focus.gather(sh, b, m, ui.book())
+        text = focus.text_of(c)
+        if dry:
+            out.append(focus.strip_html(text))
+            continue
+        code = notify(text, p, kind="")
+        say(f"карточка «{m.get('title', '')}» {m['start'][11:16]}" + ("" if code == 0 else ": бот не ответил, показал на компьютере"))
+        sent.append(focus.key(m))
+        out.append(f"карточка: {m.get('title', '')} {m['start'][11:16]}")
+    if not dry:
+        stf.parent.mkdir(parents=True, exist_ok=True)
+        stf.write_text(json.dumps({"sent": sent[-200:]}, ensure_ascii=False), encoding="utf-8")
+    return 0, "\n\n".join(out) or f"встреч через {focus.CARD_FROM}-{focus.CARD_TO} минут нет"
 
 
 # повтор через 20 минут и ещё через 40 (BRIEF_RETRY_WAITS только для тестов)
