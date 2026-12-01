@@ -34,6 +34,17 @@ function run(argv) {
       skipped.push({ subject, why: 'не сохранилось: ' + e.message });
     }
     try { Mail.delete(msg); } catch (e) {} // убрать скрытое окно письма; сохранённый черновик остаётся
+    // Exchange сохраняет черновик уже в момент создания письма, ещё без адресатов, и второй раз при save:
+    // в «Черновиках» оказывались две копии. Пустую копию создали мы сами (выше проверено, что черновика
+    // с этой темой не было), поэтому убираем её; черновик с адресатами остаётся.
+    if (saved.length && saved[saved.length - 1].subject === subject) {
+      for (let i = 0; i < 15; i++) {  // вторая копия появляется в ящике не сразу: ждём её до 15 секунд
+        delay(1);
+        const copies = box.messages.whose({ subject: subject })();
+        const empty = copies.filter(m => { try { return m.toRecipients().length === 0; } catch (e) { return false; } });
+        if (copies.length > empty.length && empty.length) { empty.forEach(m => { try { Mail.delete(m); } catch (e) {} }); break; }
+      }
+    }
   });
   return JSON.stringify({ drafts_saved: saved, skipped }, null, 2);
 }

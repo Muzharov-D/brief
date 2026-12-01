@@ -15,7 +15,7 @@ WS = TMP / "Brief"
 (TMP / "home").mkdir()
 WS.mkdir()
 PROFILE = {"name": "Илья Владельцев", "workspace": str(WS), "setup_done": True,
-           "connectors": {"tasks": "apple-reminders", "calendar": "apple-calendar"}}
+           "connectors": {"tasks": "apple-reminders", "calendar": "apple-calendar", "mail": "apple-mail", "draft": "apple-mail"}}
 (TMP / "home" / "profile.json").write_text(json.dumps(PROFILE, ensure_ascii=False), encoding="utf-8")
 sys.path.insert(0, str(REPO / "core"))
 
@@ -166,6 +166,101 @@ class Wizard(unittest.TestCase):
         self.assertIn("ui_", Path(wizard.__file__).read_text(encoding="utf-8"))
         r = wizard.api("ui_seen", {"ids": ["Z"]})
         self.assertNotIn("error", r)
+
+
+class Leader(unittest.TestCase):
+    """Кто молчит, напомнить, поручить, попросить перенести встречу."""
+
+    @classmethod
+    def setUpClass(cls):
+        import leader
+        from datetime import datetime
+        cls.L = leader
+        book = ui.P.Book(WS, PROFILE["name"])
+        book.data["people"].append({"id": "p-orlov", "name": "Павел Орлов", "role": "", "org": "", "aliases": [], "emails": ["p.orlov@example.ru"],
+                                    "tg_ids": [], "tg_usernames": [], "bitrix_ids": [], "not_same": [], "added": "", "updated": ""})
+        book.save()
+        cls.book = ui.P.Book(WS, PROFILE["name"])
+        cls.S = leader.Silence(cls.book, now=datetime(2026, 12, 1, 12, 0))
+
+    def mail(self, at, frm, to, subj, body=""):
+        return {"received": at, "from": frm, "to": to, "subject": subj, "body": body, "account": "Work"}
+
+    def test_mail_question_without_answer(self):
+        me = "Илья <ilya@corp.ru>"
+        sent = [self.mail("2026-11-25T10:00", me, ["p.orlov@example.ru"], "Смета", "Павел, пришлите, пожалуйста, смету до пятницы. От: старое письмо?"),
+                self.mail("2026-11-25T11:00", me, ["a@x.ru"], "Accepted: Синк", "?"),
+                self.mail("2026-11-25T12:00", me, ["b@x.ru"], "Отчёт", "Спасибо, всё получил."),
+                self.mail("2026-11-30T12:00", me, ["c@x.ru"], "Свежий", "Когда будет договор?"),
+                self.mail("2026-11-24T09:00", me, ["d@x.ru"], "Счёт", "С нашей стороны правок нет, ждём счёт")]
+        inbox = [self.mail("2026-11-26T09:00", "Бухгалтерия <buh@x.ru>", ["ilya@corp.ru"], "RE: Счёт")]
+        got = self.S.mail(sent, inbox)
+        self.assertEqual([(x["who"], x["days"]) for x in got], [("Павел Орлов", 6)])
+        self.assertEqual(got[0]["ask"], "Павел, пришлите, пожалуйста, смету до пятницы.")
+
+    def test_telegram(self):
+        chats = [{"type": "личный", "chat": "Павел Орлов", "chat_id": 5, "unread": 0,
+                  "messages": [{"at": "2026-11-26 10:00", "from": "Павел Орлов", "text": "Привет"},
+                               {"at": "2026-11-26 10:05", "from": "я", "text": "Скинь, пожалуйста, договор"},
+                               {"at": "2026-11-26 10:06", "from": "я", "text": "Можешь сегодня?"}]},
+                 {"type": "личный", "chat": "Ответил, но не прочитано", "chat_id": 6, "unread": 2,
+                  "messages": [{"at": "2026-11-20 10:00", "from": "я", "text": "Когда созвон?"}]},
+                 {"type": "группа", "chat": "Команда", "chat_id": 7, "unread": 0,
+                  "messages": [{"at": "2026-11-20 10:00", "from": "я", "text": "Кто сделает?"}]}]
+        got = self.S.telegram(chats)
+        self.assertEqual([(x["who"], x["ask"], x["chat_id"]) for x in got], [("Павел Орлов", "Можешь сегодня?", 5)])
+
+    def test_texts(self):
+        t = self.L.nudge_text({"who": "Павел Орлов", "via": "mail", "sent": "2026-11-25T10:00", "ask": "Пришлите смету?"}, "Илья Владельцев")
+        self.assertTrue(t.startswith("Павел, добрый день!"))
+        self.assertIn("письмо от 25.11: «Пришлите смету?»", t)
+        self.assertTrue(t.endswith("Илья"))
+        d = self.L.delegate_text("Подготовить КП для склада", "Павел Орлов", "2026-12-04", "", "Илья Владельцев")
+        self.assertIn("Прошу подготовить КП для склада до 04.12.", d)
+        self.assertNotIn("—", d + t)
+
+    def sh(self, args, timeout=300):
+        self.calls.append(args)
+        f = next((a for a in args[2:] if a.endswith(".json")), None)  # файл задания удаляется сразу после вызова
+        if f:
+            self.sent[" ".join(a for a in args[1:] if a != f)] = json.loads(Path(f).read_text(encoding="utf-8"))
+        if args[1] == "draft":
+            return {"drafts_saved": [{"subject": "x"}], "skipped": []}
+        return {"ok": True, "changed": [{}], "not_found": [], "failed": []}
+
+    def test_delegate(self):
+        self.calls, self.sent = [], {}
+        r = ui.api("delegate", {"task": {"id": "T1", "title": "Подготовить смету"}, "person": "p-orlov", "due": "2026-12-04"}, self.sh)
+        self.assertTrue(r["draft"] and r["task"] and r["promise"])
+        self.assertEqual(self.sent["draft"]["items"][0]["to"], ["p.orlov@example.ru"])
+        upd = self.sent["tasks update"]["items"][0]
+        self.assertEqual((upd["list"], upd["title"], upd["due"]), ("Жду от других", "Орлов: Подготовить смету", "2026-12-04"))
+        prom = self.sent["commitments add"]["items"][0]
+        self.assertEqual((prom["owner"], prom["to"], prom["due"]), ("p-orlov", "me", "2026-12-04"))
+
+    def test_nudge_and_hide(self):
+        self.calls, self.sent = [], {}
+        item = {"key": "mail:k1", "via": "mail", "who": "Павел Орлов", "to": ["p.orlov@example.ru"], "subject": "Смета",
+                "sent": "2026-11-25T10:00", "ask": "Пришлите смету?", "account": "Work", "days": 6}
+        r = ui.api("nudge", {"item": item}, self.sh)
+        self.assertTrue(r["draft"])
+        d = self.sent["draft"]["items"][0]
+        self.assertEqual((d["subject"], d["account"]), ("Re: Смета", "Work"))
+        self.assertIn("mail:k1", ui.load_state()["nudged"])
+        ui.api("silent_hide", {"key": "mail:k2"}, self.sh)
+        self.assertIn("mail:k2", ui.load_state()["silent_hide"])
+
+    def test_move_meeting_and_urls(self):
+        self.calls, self.sent = [], {}
+        r = ui.api("move_meeting", {"event": {"title": "Бюджет", "start": "2026-12-02T11:00:00+03:00", "organizer": "Павел Орлов",
+                                              "organizer_email": "p.orlov@example.ru"}}, self.sh)
+        self.assertTrue(r["draft"])
+        self.assertIn("На «Бюджет» 02.12 в 11:00", r["text"])
+        self.assertIn("error", ui.api("move_meeting", {"event": {"title": "Без адреса"}}, self.sh))
+        self.assertIn("error", ui.api("open_url", {"url": "https://evil.example/x"}, self.sh))
+
+    def test_person_not_a_verb(self):
+        self.assertEqual(ui.person_of({"title": "Написать Орлову: как поставить пак"}, {}, ["Павел Орлов"]), "Павел Орлов")
 
 
 if __name__ == "__main__":

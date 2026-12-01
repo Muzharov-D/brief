@@ -92,13 +92,21 @@ def person_of(task, origin, names):
         for n in names:
             if low == n.lower() or low in n.lower().split() or n.lower().startswith(low):
                 return n
+        known = by_surname(c, names)  # «Написать Орлову: …» это Павел Орлов, а не человек «Написать Орлову»
+        if known:
+            return known
         # незнакомое имя берём, только если оно похоже на человека: из заголовка кириллицей
-        # («Render: упал сервер» не человек), из «Кому:» и «Где:» и латиницей
+        # («Render: упал сервер» не человек), из «Кому:» и «Где:» и латиницей; глагол («Написать») не имя
         human = r"^[А-ЯЁ][а-яё]+(?:\s+[А-ЯЁ][а-яё]+){0,2}$" if (m and i == 0) else r"^[А-ЯЁA-Z][а-яёa-z]+(?:\s+[А-ЯЁA-Z][а-яёa-z]+){0,2}$"
-        if re.match(human, c):
+        if re.match(human, c) and not any(w.lower().endswith(("ть", "ти", "чь")) for w in c.split()):
             return c
     # «Обсудить с Орловым»: фамилия из справочника в любом падеже внутри заголовка
-    words = re.findall(r"[А-ЯЁ][а-яё]{3,}", task.get("title", ""))
+    return by_surname(task.get("title", ""), names)
+
+
+def by_surname(text, names):
+    """Фамилия из справочника в любом падеже: «Орловым», «Орлову» и «Орлов» дают Павла Орлова."""
+    words = re.findall(r"[А-ЯЁ][а-яё]{3,}", text or "")
     for n in names:
         sur = n.split()[-1]
         if len(n.split()) < 2 or len(sur) < 5:
@@ -168,8 +176,12 @@ def board(sh):
     for e in cal.get("events", []) or []:
         if e.get("canceled"):
             continue
+        att, mails = e.get("attendees") or [], e.get("attendee_emails") or []
+        org = e.get("organizer", "")
+        org_mail = mails[att.index(org)] if org in att and att.index(org) < len(mails) else (org if "@" in org else "")
         meets.append({"title": e.get("title", ""), "start": e.get("start", ""), "end": e.get("end", ""),
-                      "all_day": e.get("all_day", False),
+                      "all_day": e.get("all_day", False), "organizer_email": org_mail,
+                      "i_organize": bool(org) and org == e.get("me"),
                       "people": [ru(a) for a in e.get("attendees") or [] if a != e.get("me")],
                       "organizer": ru(e.get("organizer", "")), "links": e.get("links") or [],
                       "location": e.get("location", ""), "my_status": e.get("my_status", "")})
@@ -182,7 +194,8 @@ def board(sh):
             "tasks": tasks, "done": done, "meetings": meets, "promises": prom,
             "approvals": appr.get("ждут", []), "lists": [x for x in lists if x != "Брифинг"],
             "agent_lists": sorted(AGENT_LISTS), "default_list": st.get("list") or "",
-            "people": [{"id": x["id"], "name": x["name"], "role": x.get("role", "")} for x in book.people if x.get("id") != "me"],
+            "people": [{"id": x["id"], "name": x["name"], "role": x.get("role", ""), "email": bool(x.get("emails"))}
+                       for x in book.people if x.get("id") != "me"],
             "agents": brief.agent_status(), "can_update": "tasks" in caps and bound(p, "tasks") == "apple-reminders",
             "errors": errors, "ms": int((time.time() - t0) * 1000)}
 
@@ -340,7 +353,164 @@ def api(name, body, sh):
     if name == "promise":  # обещание закрыть или снять
         act = "close" if body.get("action") == "close" else "drop"
         return sh(["run", "commitments", act, str(body.get("id", "")), body.get("text", "")], 60)
+    if name in ("silent", "silent_hide", "nudge", "delegate", "move_meeting", "open_url"):
+        return leader_api(name, body, sh)
     if name == "approval":
         act = "confirm" if body.get("action") == "confirm" else "reject"
         return sh(["run", "approvals", act, str(int(body.get("n", 0)))], 600)
     return {"error": f"нет такого действия: {name}"}
+
+
+# ---------- инструменты руководителя (core/leader.py) ----------
+
+SILENT = "ui-silent.json"
+_scan = {"running": False}
+
+
+def owner_name():
+    return brief.load_profile().get("name", "")
+
+
+def book():
+    return P.Book(ws(), owner_name())
+
+
+def silent(sh, refresh=False):
+    """Кто молчит: последний найденный список сразу, новый поиск в фоне, если список старше получаса."""
+    import leader as L
+    f = brief.STATE / SILENT
+    try:
+        cache = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+    stale = not cache.get("at") or datetime.now() - datetime.fromisoformat(cache["at"]) > timedelta(minutes=L.FRESH_MIN)
+    if (refresh or stale) and not _scan["running"]:
+        _scan["running"] = True
+
+        def go():
+            try:
+                res = L.scan(sh, book())
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+            finally:
+                _scan["running"] = False
+        threading.Thread(target=go, daemon=True).start()
+    st = load_state()
+    hide, nudged = st.get("silent_hide", {}), st.get("nudged", {})
+    items = []
+    for x in cache.get("items", []):
+        if x["key"] in hide:
+            continue
+        if x["key"] in nudged:
+            x = {**x, "nudged": nudged[x["key"]]}
+        items.append(x)
+    return {"items": items, "at": cache.get("at", ""), "errors": cache.get("errors", {}), "running": _scan["running"]}
+
+
+def remember(kind, key):
+    st = load_state()
+    st.setdefault(kind, {})[key] = date.today().isoformat()
+    old = (date.today() - timedelta(days=60)).isoformat()
+    st[kind] = {k: v for k, v in st[kind].items() if v >= old}
+    save_state(st)
+
+
+def draft(sh, to, subject, body, account=""):
+    f = tmp_json({"items": [{"to": to, "subject": subject, "body": body, **({"account": account} if account else {})}]})
+    try:
+        return sh(["run", "draft", str(f)], 120)
+    finally:
+        f.unlink(missing_ok=True)
+
+
+def tg_link(sh, chat_id, text):
+    f = tmp_json({"items": [{"chat_id": chat_id, "text": text}]})
+    try:
+        r = sh(["run", "tg", "links", str(f)], 120)
+    finally:
+        f.unlink(missing_ok=True)
+    links = r.get("links") if isinstance(r, dict) else None
+    return {"link": links[0]["link"]} if links else {"error": (r or {}).get("error") or "чат не нашёлся"}
+
+
+def saved(r):
+    """Черновик лёг в Почту? Ответ mail_draft.js: drafts_saved и skipped с причиной."""
+    if not isinstance(r, dict) or r.get("error"):
+        return False, (r or {}).get("error", "Почта не ответила")
+    if r.get("drafts_saved"):
+        return True, ""
+    why = (r.get("skipped") or [{}])[0].get("why", "черновик не сохранился")
+    return why.startswith("черновик с этой темой уже есть"), why
+
+
+def leader_api(name, body, sh):
+    import leader as L
+    if name == "silent":
+        return silent(sh, bool(body.get("refresh")))
+    if name == "silent_hide":
+        remember("silent_hide", str(body.get("key", "")))
+        return {"ok": True}
+    if name == "open_url":  # только ссылки t.me с готовым текстом: открывается Telegram, отправляет владелец
+        url = str(body.get("url", ""))
+        if not url.startswith("https://t.me/"):
+            return {"error": "открываю только ссылки Telegram"}
+        if brief.PLATFORM == "mac":
+            subprocess.Popen(["open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {"ok": True}
+    if name == "nudge":
+        x = body.get("item") or {}
+        text = L.nudge_text(x, owner_name())
+        if x.get("via") == "tg":
+            r = tg_link(sh, x.get("chat_id"), text)
+        else:
+            subj = x.get("subject", "")
+            subj = subj if re.match(r"^\s*(re|ответ)\s*:", subj, re.I) else "Re: " + subj
+            ok, why = saved(draft(sh, x.get("to") or [], subj, text, x.get("account", "")))
+            r = {"draft": True} if ok else {"error": why}
+        if not r.get("error"):
+            remember("nudged", str(x.get("key", "")))
+        return {**r, "text": text}
+    if name == "delegate":
+        t, pid = body.get("task") or {}, str(body.get("person", ""))
+        p = book().get(pid) if pid else None
+        if not p:
+            return {"error": "человек не найден в справочнике"}
+        title, due = (t.get("title") or "").strip(), str(body.get("due") or "")[:10]
+        text = L.delegate_text(title, p["name"], due, str(body.get("note") or ""), owner_name())
+        out = {"text": text}
+        if p.get("emails"):
+            ok, why = saved(draft(sh, p["emails"][:1], title, text))
+            out["draft"] = ok
+            if not ok:
+                out["draft_error"] = why
+        new_title = f"{L.surname(p['name'])}: {title}"
+        if t.get("id") and board_can_update():
+            r = update(sh, [{"id": t["id"], "list": WAITING, "title": new_title, **({"due": due} if due else {})}])
+            out["task"] = not (r.get("error") or r.get("not_found") or r.get("failed"))
+        else:
+            r = add(sh, {"title": new_title, "list": WAITING, "due": due})
+            out["task"] = not r.get("error")
+        f = tmp_json({"items": [{"what": title, "owner": pid, "to": "me", "due": due, "key": f"ui:delegate:{t.get('id') or title}",
+                                 "task": {"system": bound(brief.load_profile(), "tasks"), "list": WAITING, "title": new_title, "id": t.get("id", "")},
+                                 "source": {"kind": "поручение", "title": "окно Огонька", "date": date.today().isoformat()}}]})
+        try:
+            r = sh(["run", "commitments", "add", str(f)], 60)
+        finally:
+            f.unlink(missing_ok=True)
+        out["promise"] = isinstance(r, dict) and not r.get("error")
+        return out
+    if name == "move_meeting":
+        e = body.get("event") or {}
+        to = e.get("organizer_email") or ""
+        if not to:
+            return {"error": "у встречи нет адреса организатора"}
+        text = L.move_text(e, owner_name())
+        ok, why = saved(draft(sh, [to], "Перенос: " + e.get("title", ""), text))
+        return {"draft": True, "text": text} if ok else {"error": why, "text": text}
+    return {"error": f"нет такого действия: {name}"}
+
+
+def board_can_update():
+    p = brief.load_profile()
+    return "tasks" in {c for c, _ in brief.bound_pairs(p)} and bound(p, "tasks") == "apple-reminders"
+

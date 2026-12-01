@@ -654,7 +654,8 @@ async def sent(hours):
             if m.out and m.message:
                 mine.append(entry)
         if mine:
-            chats.append({"chat": name_of(d.entity), "chat_id": d.id, "type": kind,
+            # unread: сколько ответов владелец ещё не открыл (сами ответы не читаем): по нему видно, что собеседник ответил
+            chats.append({"chat": name_of(d.entity), "chat_id": d.id, "type": kind, "unread": d.unread_count,
                           "messages": list(reversed(context))[-12:]})
     await c.disconnect()
     print(json.dumps({"since": local(since), "chats_with_my_messages": chats}, ensure_ascii=False, indent=2))

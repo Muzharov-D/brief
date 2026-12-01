@@ -15,7 +15,7 @@ function localIso(d) {
 // Третий аргумент `sent` читает отправленные вместо входящих.
 function run(argv) {
   const hoursBack = Number(argv[0] || 16);
-  const bodyChars = Number(argv[1] || 500);
+  const bodyChars = argv[1] === undefined || argv[1] === '' ? 500 : Number(argv[1]);
   const folder = argv[2] === 'sent' ? /^(sent|sent messages|sent items|отправленные)$/i : /^(inbox|входящие)$/i;
   const since = new Date(Date.now() - hoursBack * 3600 * 1000);
   const filter = argv[3] ? new RegExp(argv[3], 'i') : null;
@@ -42,7 +42,8 @@ function run(argv) {
             if (!filter.test(head)) return;
           }
           let body = '';
-          try { body = (m.content() || '').replace(/\s+/g, ' ').trim().slice(0, bodyChars); } catch (e) {}
+          // без текста (символов=0) письмо не открывается целиком: так быстрее, когда нужны только отправитель и тема
+          if (bodyChars > 0) { try { body = (m.content() || '').replace(/\s+/g, ' ').trim().slice(0, bodyChars); } catch (e) {} }
           let to = [], cc = [];
           try { to = m.toRecipients().map(r => r.address()); } catch (e) {}
           try { cc = m.ccRecipients().map(r => r.address()); } catch (e) {}
