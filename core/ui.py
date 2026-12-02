@@ -451,6 +451,17 @@ def api(name, body, sh):
         return r
     if name == "touch":
         return {"people": touch(sh, None, bool(body.get("refresh"))), "running": _touch["running"]}
+    if name == "inbound":
+        return inbound(sh, bool(body.get("refresh")))
+    if name == "ask_take":
+        return ask_take(sh, body.get("item") or {})
+    if name in ("ask_hide", "same_hide"):
+        remember(name, str(body.get("key", ""))[:100], bool(body.get("back")))
+        return {"ok": True}
+    if name == "same_answer":
+        return same_answer(sh, str(body.get("key", "")))
+    if name == "same_delegate":
+        return same_delegate(sh, str(body.get("key", "")), str(body.get("person", "")))
     if name in ("silent", "silent_hide", "nudge", "delegate", "move_meeting", "open_url"):
         return leader_api(name, body, sh)
     if name == "approval":
@@ -503,6 +514,158 @@ def silent(sh, refresh=False):
             x = {**x, "nudged": nudged[x["key"]]}
         items.append(x)
     return {"items": items, "at": cache.get("at", ""), "errors": cache.get("errors", {}), "running": _scan["running"]}
+
+
+# ---------- входящие: просьбы к сроку и один и тот же вопрос (core/inbound.py) ----------
+
+INBOUND = "ui-inbound.json"
+INBOUND_FRESH = timedelta(hours=1)
+_inb = {"running": False}
+
+
+def inbound_scan(sh):
+    """Почта и прочитанные личные чаты за неделю. Почта отдаёт текст письма по одному (секунды на письмо), поэтому
+    два прохода: сначала все письма без текста, потом текст только писем живых людей, адресованных вам."""
+    import inbound as I
+    h = str(I.DAYS * 24)
+    r = run_parallel({"head": lambda: sh(["run", "mail", h, "0"], 600),
+                      "sent": lambda: sh(["run", "mail", h, "0", "sent"], 600),
+                      # сессия Telegram одна (sqlite): два запроса сразу дают «database is locked», поэтому по очереди
+                      "tg": lambda: {"in": sh(["run", "tg", "inbox", h], 600), "sent": sh(["run", "tg", "sent", h], 600)}})
+    tg = r.get("tg") if isinstance(r.get("tg"), dict) else {}
+    r.update({"tg_in": tg.get("in"), "tg_sent": tg.get("sent")})
+    r.pop("tg", None)
+    lst = lambda v: v if isinstance(v, list) else []  # noqa: E731
+    errors = {k: v["error"] for k, v in r.items() if isinstance(v, dict) and v.get("error")}
+    x = I.Inbound(book())
+    sent = lst(r.get("sent"))
+    want = I.body_filter(m for m, _ in x.mail_in(lst(r.get("head")), sent))
+    inbox = []
+    if want:
+        full = sh(["run", "mail", h, "1500", "inbox", want], 900)
+        if isinstance(full, dict) and full.get("error"):
+            errors["inbox"] = full["error"]
+        inbox = lst(full)
+    tg_in = (r.get("tg_in") if isinstance(r.get("tg_in"), dict) else {}).get("awaiting_reply") or []
+    tg_sent = (r.get("tg_sent") if isinstance(r.get("tg_sent"), dict) else {}).get("chats_with_my_messages") or []
+    personal = [c for c in tg_in + tg_sent if c.get("type") == "личный"]
+    return {"at": datetime.now().isoformat(timespec="minutes"), "asks": x.asks(inbox, sent, tg_in),
+            "questions": x.questions(inbox, sent, personal), "errors": errors}
+
+
+def inbound(sh, refresh=False, wait=False):
+    """Последнее найденное сразу, новый поиск в фоне раз в час. wait: дождаться свежего (команда и агент)."""
+    import inbound as I
+    f = brief.STATE / INBOUND
+    try:
+        cache = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+    stale = not cache.get("at") or datetime.now() - datetime.fromisoformat(cache["at"]) > INBOUND_FRESH
+
+    def go():
+        try:
+            res = inbound_scan(sh)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            tmp = P.tmp_path(f)
+            tmp.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(f)
+            return res
+        finally:
+            _inb["running"] = False
+    if (refresh or stale) and wait:
+        _inb["running"] = True
+        cache = go()
+    elif (refresh or stale) and not _inb["running"]:
+        _inb["running"] = True
+        threading.Thread(target=go, daemon=True).start()
+    st = load_state()
+    hide = {**st.get("ask_hide", {}), **st.get("same_hide", {})}
+    tasks = [t for t in (_last["board"] or {}).get("tasks") or []] + list((_last["board"] or {}).get("done") or [])
+    asks = [a for a in cache.get("asks") or [] if a["key"] not in hide and not ask_covered(a, tasks)]
+    for a in asks:
+        a["left"] = (date.fromisoformat(a["due"]) - date.today()).days
+    return {"asks": asks, "same": I.same(cache.get("questions") or [], hide), "at": cache.get("at", ""),
+            "errors": cache.get("errors", {}), "running": _inb["running"]}
+
+
+def ask_covered(a, tasks):
+    """По просьбе уже есть задача: похожий заголовок (общие основы слов) у задачи этого человека или без человека."""
+    import decisions as D
+    import leader as L
+    w = D.stems(a["title"]) - D.stems(a.get("said") or "")
+    if len(w) < 2:
+        return False
+    sur = L.surname(a.get("who") or "")
+    for t in tasks:
+        b = D.stems(t.get("title"))
+        if len(w & b) >= max(2, (len(w) + 1) // 2) and (not t.get("who") or not sur or sur[:4].lower() in t["who"].lower()):
+            return True
+    return False
+
+
+def ask_take(sh, a):
+    """Просьба в «Я должен»: задача со сроком в «Из переписки» и обещание в реестре, откуда оно."""
+    if not a.get("title") or not a.get("due"):
+        return {"error": "нет просьбы или срока"}
+    where = f"письмо «{a.get('subject', '')}»" if a.get("via") == "mail" else "Telegram"
+    notes = f"Кому: {a.get('who', '')}\nГде: {where}\nКогда: {a.get('at', '').replace('T', ' ')}\n«{a.get('ask', '')}»"
+    r = add(sh, {"title": a["title"], "due": a["due"], "time": a.get("time") or "", "notes": notes, "list": "Из переписки"})
+    if isinstance(r, dict) and r.get("error"):
+        return r
+    f = tmp_json({"items": [{"key": a["key"], "what": a["title"], "owner": "me", "to": a.get("person") or a.get("who", ""),
+                             "due": a["due"], "task": {"list": "Из переписки", "title": a["title"]},
+                             "source": {"kind": a.get("via", "mail"), "title": a.get("subject") or a.get("who", ""),
+                                        "date": a.get("at", "")[:10]}}]})
+    try:
+        c = sh(["run", "commitments", "add", str(f)], 60)
+    finally:
+        f.unlink(missing_ok=True)
+    remember("ask_hide", a["key"])
+    return {"ok": True, "promise": isinstance(c, dict) and not c.get("error")}
+
+
+def same_find(sh, key):
+    return next((g for g in inbound(sh)["same"] if g["key"] == key), None)
+
+
+def same_answer(sh, key):
+    """Один ответ всем, кто спросил: черновик в Почте на адреса из писем; кто спрашивал в Telegram, тем текст."""
+    import inbound as I
+    g = same_find(sh, key)
+    if not g:
+        return {"error": "вопрос не нашёлся, обновите окно"}
+    text, to = I.answer_all_text(g, owner_name()), I.emails_of(g)
+    tg = sorted({q["who"] for q in g["asked"] if q["via"] == "tg"})
+    if not to:
+        return {"text": text, "tg": tg}
+    subj = next((q["subject"] for q in g["asked"] if q.get("subject")), "") or "Ответ на ваш вопрос"
+    ok, why = saved(draft(sh, to, subj if re.match(r"^\s*(re|ответ)\s*:", subj, re.I) else "Re: " + subj, text,
+                          next((q.get("account", "") for q in g["asked"] if q.get("account")), "")))
+    if ok:
+        remember("same_hide", key)
+    return {"draft": ok, "text": text, "tg": tg, **({} if ok else {"error": why})}
+
+
+def same_delegate(sh, key, pid):
+    """Поручить вопрос: черновик человеку со списком, кто и что спросил, и задача в «Жду от других»."""
+    import inbound as I
+    import leader as L
+    g, p = same_find(sh, key), book().get(pid) if pid else None
+    if not g or not p:
+        return {"error": "вопрос или человек не нашлись"}
+    text = I.delegate_text(g, p["name"], owner_name())
+    out = {"text": text}
+    if p.get("emails"):
+        ok, why = saved(draft(sh, p["emails"][:1], "Вопрос: " + g["about"][:80], text))
+        out["draft"] = ok
+        if not ok:
+            out["draft_error"] = why
+    r = add(sh, {"title": f"{L.surname(p['name'])}: ответить людям на вопрос «{g['about'][:80]}»", "list": WAITING,
+                 "due": (date.today() + timedelta(days=2)).isoformat()})
+    out["task"] = not (isinstance(r, dict) and r.get("error"))
+    remember("same_hide", key)
+    return out
 
 
 MW_AHEAD, MW_BACK = 8, 60   # встречи без смысла: неделя вперёд, история серий за два месяца

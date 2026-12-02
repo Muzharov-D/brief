@@ -326,6 +326,7 @@ let sel = null;                  // id выбранной задачи
 let dayOff = 0;                  // вид «День»: смещение от сегодня
 let undo = null;
 let S = {items: [], running: false};  // кто молчит: ui_silent
+let IB = {asks: [], same: [], running: false};  // входящие: просьбы к сроку и один и тот же вопрос, ui_inbound
 const pend = new Set();          // задачи, которые только что закрыли (ждут подтверждения от Напоминаний)
 
 // ---------- даты ----------
@@ -415,7 +416,7 @@ const VIEWS = {silent: ["Молчат", "msg"], inbox: ["Входящие", "inb
 // ---------- отрисовка ----------
 function renderSide() {
   const t0 = T(), ts = open();
-  const n = {inbox: ts.filter(t => t.inbox).length + (B.approvals || []).length, today: ts.filter(t => t.due && t.due <= t0 && !t.waiting).length,
+  const n = {inbox: ts.filter(t => t.inbox).length + (B.approvals || []).length + IB.asks.length + IB.same.length, today: ts.filter(t => t.due && t.due <= t0 && !t.waiting).length,
     upcoming: ts.filter(t => t.due && t.due > t0).length, someday: ts.filter(t => !t.due).length, mine: ts.filter(t => !t.waiting && t.who).length, theirs: ts.filter(t => t.waiting).length,
     day: (B.meetings || []).filter(e => e.start.slice(0, 10) === t0 && !e.all_day).length, silent: S.items.filter(x => !x.nudged).length, decisions: (B.unowned || []).filter(x => x.why !== "без срока").length};
   const nb = (k) => `<button class="${view === k ? "on" : ""}" data-view="${k}">${ic(VIEWS[k][1])}<span class="lbl">${VIEWS[k][0]}</span>${n[k] ? `<span class="n mono${k === "inbox" ? " hot" : ""}">${n[k]}</span>` : ""}</button>`;
@@ -447,11 +448,12 @@ function renderList() {
   if (view === "inbox" && (B.approvals || []).length) body += `<div class="grp">Ждут вашего согласия <span class="c mono">${B.approvals.length}</span></div>` + B.approvals.map(a =>
     `<div class="appr"><span class="wait">${ic("hand")}</span><span>${esc(a.what)} <span class="mono" style="color:var(--t3)">№${a.n}</span></span><span class="acts"><button class="btn" data-appr="reject" data-n="${a.n}">Отменить</button><button class="btn pri" data-appr="confirm" data-n="${a.n}">Подтвердить</button></span></div>`).join("");
   body += gs.map(([title, ts, cls, ms]) => `<div class="grp ${cls || ""}">${esc(title)} <span class="c mono">${ts.length || ""}</span>${ms && ms.length ? `<span class="meets">${ms.slice(0, 3).map(e => `${hm(e.start)} ${esc(e.title)}`).join(" · ")}${ms.length > 3 ? ` +${ms.length - 3}` : ""}</span>` : ""}</div>${ts.map(row).join("")}`).join("");
+  if (view === "inbox") body = inboundRows() + body;
   if (view === "silent") body = silentRows();
   if (view === "decisions") body = decisionRows();
   if (view.startsWith("who:")) body = agendaBlock(view.slice(4)) + body;
   if (view === "theirs") body = teamBlock() + body;
-  if (view === "today") { const L = dayLoad(addD(T(), 1)); body = meetBanner() + clashBanners() + touchBanner() + meetCheckBanners() + focusBlock() + (body ? `<div class="bgd">${body}</div>` : "") + (L.over ? `<button class="banner warn" data-goto-day="1">Завтра перегруз: ${esc(L.reasons.join(", "))}. Посмотреть день</button>` : "") + unownedBanner(); }
+  if (view === "today") { const L = dayLoad(addD(T(), 1)); body = meetBanner() + clashBanners() + asksBanner() + touchBanner() + meetCheckBanners() + focusBlock() + (body ? `<div class="bgd">${body}</div>` : "") + (L.over ? `<button class="banner warn" data-goto-day="1">Завтра перегруз: ${esc(L.reasons.join(", "))}. Посмотреть день</button>` : "") + unownedBanner(); }
   if (!body) body = `<div class="empty"><b>${{silent: "Все ответили", inbox: "Всё разобрано", today: "На сегодня всё", log: "Пока пусто"}[view] || "Здесь пусто"}</b>${view === "inbox" ? "Новые задачи из почты, созвонов и чатов появятся здесь" : view === "silent" ? (S.running ? "Ищу в почте и Telegram…" : "Огонёк смотрит ваши письма и личные чаты Telegram за две недели") : ""}</div>`;
   $("#mid").className = "list";
   $("#mid").innerHTML = `<div class="bar"><h1>${esc(head)}</h1><span class="sub">${esc(sub)}</span>${tabs}</div>
@@ -472,6 +474,8 @@ function visible() { return [...document.querySelectorAll("#rows .fr, #rows .r, 
 async function renderInsp() {
   const R = $("#right");
   if (sel && sel.startsWith("s:")) return renderSilentCard();
+  if (sel && sel.startsWith("k:")) return renderAskCard();
+  if (sel && sel.startsWith("g:")) return renderSameCard();
   if (sel && sel.startsWith("m:")) return renderMeetCard();
   if (sel && (sel.startsWith("u:") || sel.startsWith("d:"))) return renderDecisionCard();
   if (sel && sel.startsWith("q:")) return renderMeetCheckCard();
@@ -736,6 +740,106 @@ async function nudge(btn) {
   if (r.link) { await call("ui_open_url", {url: r.link}); toast("Открыл чат в Telegram с готовым текстом"); }
   else toast("Черновик напоминания лежит в Почте");
   x.nudged = T(); draw(true);
+}
+
+// ---------- входящие: просьбы к сроку и один и тот же вопрос ----------
+const dueText = (a) => `${ddmm(a.due)}${a.time ? " " + a.time : ""}`;
+const leftText = (n) => n < 0 ? `просрочено ${-n} дн` : n === 0 ? "сегодня" : n === 1 ? "завтра" : `через ${n} дн`;
+function inboundRows() {
+  const a = (x) => `<div class="r cols${"k:" + x.key === sel ? " on" : ""}" data-id="k:${esc(x.key)}"><span class="wait">${ic(x.via === "tg" ? "msg" : "mail")}</span>
+    <span class="t"><span>${esc(x.title)}</span></span><span class="who"><span class="av">${esc(ini(x.who))}</span><span>${esc(x.who)}</span></span>
+    <span class="src"><span>${esc(x.via === "tg" ? "Telegram" : (x.subject || "письмо"))}</span></span>
+    <span class="due mono ${x.left < 0 ? "late" : x.left === 0 ? "acc" : ""}">${esc(dueText(x))}</span></div>`;
+  const g = (x) => { const names = [...new Set(x.asked.map(q => q.who))];
+    return `<div class="r cols${"g:" + x.key === sel ? " on" : ""}" data-id="g:${esc(x.key)}"><span class="wait">${ic("msg")}</span>
+    <span class="t"><span>${esc(x.about)}</span></span><span class="who"><span>${x.people} ${plural(x.people, "человек", "человека", "человек")}</span></span>
+    <span class="src"><span>${esc(names.join(", "))}</span></span><span class="due mono">${esc(ddmm(x.last.slice(0, 10)))}</span></div>`; };
+  return (IB.asks.length ? `<div class="grp">Просят к сроку <span class="c mono">${IB.asks.length}</span></div>${IB.asks.map(a).join("")}` : "")
+    + (IB.same.length ? `<div class="grp">Спрашивают одно и то же <span class="c mono">${IB.same.length}</span></div>${IB.same.map(g).join("")}` : "");
+}
+function asksBanner() {
+  const near = IB.asks.filter(x => x.left <= 1);
+  if (!near.length) return "";
+  const x = near[0];
+  return `<button class="banner" data-view="inbox">Просят к сроку: ${esc(x.who)}, «${esc(x.title)}» ${leftText(x.left)}${near.length > 1 ? ` и ещё ${near.length - 1}` : ""}. Разобрать</button>`;
+}
+function renderAskCard() {
+  const x = IB.asks.find(i => "k:" + i.key === sel);
+  if (!x) { sel = null; return renderInsp(); }
+  const when = x.at.replace("T", " ").slice(5).replace(/^(\d\d)-(\d\d)/, "$2.$1");
+  $("#right").innerHTML = `<div class="top">${ic(x.via === "tg" ? "msg" : "mail")}<span>${x.via === "tg" ? "Telegram" : "Почта"}</span><div class="act">
+      <button class="btn" data-askhide="${esc(x.key)}">Не мне</button><button class="btn pri" data-asktake="${esc(x.key)}">В «Я должен»</button></div></div>
+    <div class="body"><h2>${esc(x.title)}</h2>
+    <dl class="fields"><dt>Просит</dt><dd>${esc(x.who)}</dd>
+      ${x.subject ? `<dt>Тема</dt><dd>${esc(x.subject)}</dd>` : ""}
+      <dt>Написал</dt><dd class="mono">${esc(when)}</dd>
+      <dt>Срок</dt><dd><span class="mono">${esc(dueText(x))}</span>, ${leftText(x.left)} <span style="color:var(--t3)">(«${esc(x.said)}»)</span></dd></dl>
+    <div class="h3">Просьба</div><div class="quote"><div class="line key"><span>${esc(x.ask)}</span></div></div>
+    <div class="h3">Что будет</div><div class="quote"><div class="txt">Задача встанет в список «Из переписки» со сроком, обещание запишется в реестр: кому и откуда. Отвечаете вы сами.</div></div></div>`;
+}
+function renderSameCard() {
+  const x = IB.same.find(i => "g:" + i.key === sel);
+  if (!x) { sel = null; return renderInsp(); }
+  const mails = x.asked.filter(q => q.email).length;
+  $("#right").innerHTML = `<div class="top">${ic("msg")}<span>Один и тот же вопрос</span><div class="act">
+      <button class="btn" data-samehide="${esc(x.key)}">Не нужно</button><button class="btn" data-samedel="${esc(x.key)}">Поручить</button>
+      <button class="btn pri" data-sameans="${esc(x.key)}">Ответить всем</button></div></div>
+    <div class="body"><h2>${x.people} ${plural(x.people, "человек спросил", "человека спросили", "человек спросили")} одно и то же</h2>
+    <div class="h3">Кто и что спросил</div><div class="quote">${x.asked.map(q => `<div class="line"><span><b>${esc(q.who)}</b>, ${q.via === "tg" ? "Telegram" : "письмо"} ${esc(ddmm(q.at.slice(0, 10)))}: ${esc(q.text)}</span></div>`).join("")}</div>
+    <div class="h3">Ответ</div><div class="quote"><div class="txt" id="stext">${mails ? "«Ответить всем»: черновик одного письма всем, кто спрашивал в почте; вписываете ответ и отправляете сами." : "Все спрашивали в Telegram: «Ответить всем» скопирует общий текст, отправляете сами."}${mails < x.asked.length && mails ? " Тем, кто спрашивал в Telegram, текст скопирую." : ""}</div></div></div>`;
+}
+async function askTake(btn) {
+  const x = IB.asks.find(i => i.key === btn.dataset.asktake); if (!x) return;
+  btn.disabled = true;
+  const r = await call("ui_ask_take", {item: x});
+  btn.disabled = false;
+  if (r.error) return toast(`Не получилось: ${r.error}`, true);
+  IB.asks = IB.asks.filter(i => i.key !== x.key); sel = null; toast(`В «Я должен»: ${x.title}, до ${dueText(x)}`, r.promise === false); load(true);
+}
+async function sameAnswer(btn) {
+  const x = IB.same.find(i => i.key === btn.dataset.sameans); if (!x) return;
+  btn.disabled = true;
+  const r = await call("ui_same_answer", {key: x.key});
+  btn.disabled = false;
+  if (r.text && $("#stext")) $("#stext").textContent = r.text;
+  if (r.error) return toast(`Не получилось: ${r.error}`, true);
+  let msg = r.draft ? "Черновик письма всем лежит в Почте, впишите ответ" : "";
+  if (!r.draft || (r.tg || []).length) { try { await navigator.clipboard.writeText(r.text); msg += (msg ? "; " : "") + `текст скопирован${(r.tg || []).length ? " для Telegram: " + r.tg.join(", ") : ""}`; } catch (e) { msg += (msg ? "; " : "") + "текст не скопировался"; } }
+  if (r.draft) { IB.same = IB.same.filter(i => i.key !== x.key); sel = null; draw(true); }
+  toast(msg);
+}
+function sameDelegMenu(btn) {
+  const x = IB.same.find(i => i.key === btn.dataset.samedel); if (!x) return;
+  const m = document.createElement("div"); m.className = "menu deleg";
+  m.innerHTML = `<div class="mh">Кому поручить вопрос</div><input id="sdwho" list="sdppl" placeholder="Кому" autocomplete="off">
+    <datalist id="sdppl">${(B.people || []).map(p => `<option value="${esc(p.name)}">${esc(p.email ? "" : "нет почты")}</option>`).join("")}</datalist>
+    <div class="mf"><span id="sdinfo"></span><button class="btn pri" id="sdgo">Поручить</button></div>`;
+  btn.parentElement.appendChild(m);
+  const close = () => { m.remove(); document.removeEventListener("mousedown", out); };
+  const out = (e) => { if (!m.contains(e.target)) close(); };
+  setTimeout(() => document.addEventListener("mousedown", out));
+  const who = m.querySelector("#sdwho"), info = m.querySelector("#sdinfo");
+  const pick = () => (B.people || []).find(p => p.name.toLowerCase() === who.value.trim().toLowerCase());
+  who.focus();
+  m.querySelector("#sdgo").onclick = async () => {
+    const p = pick(); if (!p) { info.textContent = "выберите человека из списка"; return; }
+    m.querySelector("#sdgo").disabled = true;
+    const r = await call("ui_same_delegate", {key: x.key, person: p.id});
+    close();
+    if (r.error) return toast(r.error, true);
+    let msg = `Поручено: ${p.name}, задача в «Мне должны»`;
+    if (r.draft) msg += ", черновик письма в Почте";
+    else { try { await navigator.clipboard.writeText(r.text); msg += ", текст скопирован"; } catch (e) { msg += ", текст не скопировался"; } }
+    IB.same = IB.same.filter(i => i.key !== x.key); sel = null; toast(msg, r.task === false); load(true);
+  };
+}
+let inbT = null;
+async function loadInbound(refresh) {
+  const r = await call("ui_inbound", refresh ? {refresh: true} : {}).catch(() => null);
+  if (!r || r.error) return;
+  const was = IB.asks.length + IB.same.length;
+  IB = r; if (view === "inbox" || view === "today" || was !== IB.asks.length + IB.same.length) draw(true);
+  clearTimeout(inbT); if (IB.running) inbT = setTimeout(() => loadInbound(), 20000);
 }
 
 // ---------- решения из протоколов ----------
@@ -1098,6 +1202,11 @@ document.addEventListener("click", (e) => {
   const ad = e.target.closest("[data-agdone]"); if (ad) { agendaDone(ad); return; }
   const sk = e.target.closest("[data-skip]"); if (sk) { const id = sk.dataset.skip; FS.add(id); if (sel === id) sel = null; draw(); call("ui_focus_skip", {id}); toast("Убрано из главных на сегодня"); return; }
   const mc = e.target.closest("[data-card]"); if (mc) { sel = "m:" + mc.dataset.card; draw(true); renderInsp(); return; }
+  const at = e.target.closest("[data-asktake]"); if (at) { askTake(at); return; }
+  const ah = e.target.closest("[data-askhide]"); if (ah) { call("ui_ask_hide", {key: ah.dataset.askhide}); IB.asks = IB.asks.filter(x => x.key !== ah.dataset.askhide); sel = null; draw(); toast("Убрал: не ваша просьба"); return; }
+  const sa = e.target.closest("[data-sameans]"); if (sa) { sameAnswer(sa); return; }
+  const sdl = e.target.closest("[data-samedel]"); if (sdl) { sameDelegMenu(sdl); return; }
+  const shd = e.target.closest("[data-samehide]"); if (shd) { call("ui_same_hide", {key: shd.dataset.samehide}); IB.same = IB.same.filter(x => x.key !== shd.dataset.samehide); sel = null; draw(); toast("Больше не показываю этот вопрос"); return; }
   const hd = e.target.closest("[data-hide]"); if (hd) { call("ui_silent_hide", {key: hd.dataset.hide}); S.items = S.items.filter(x => x.key !== hd.dataset.hide); sel = null; draw(); toast("Больше не напоминаю об этом"); return; }
   const wt = e.target.closest("[data-towait]"); if (wt) { const x = S.items.find(i => i.key === wt.dataset.towait); if (x) call("ui_add", {title: `${x.who.split(" ").slice(-1)[0]}: ${x.ask}`.slice(0, 200), list: "Жду от других", due: addD(T(), 2)}).then(r => { toast(r.error || "Добавлено в «Мне должны»", !!r.error); load(true); }); return; }
   const mv = e.target.closest("[data-move]"); if (mv) { const [st, ...tt] = mv.dataset.move.split("|"); const ev = (B.meetings || []).find(x => x.start === st && x.title === tt.join("|")); if (ev) { mv.disabled = true; call("ui_move_meeting", {event: ev}).then(r => toast(r.error ? `Черновик не сохранился: ${r.error}` : "Черновик письма организатору лежит в Почте", !!r.error)); } return; }
@@ -1146,6 +1255,7 @@ async function load(quiet) {
       const ttl = $("#ttl"); if (ttl && document.activeElement === ttl) { renderSide(); return; }
       draw();
       loadSilent();
+      loadInbound();
     } catch (err) { if (!quiet || !B) $("#mid").innerHTML = `<div class="empty"><b>Не получилось загрузить</b>${esc(err.message)}</div>`; }
     finally { loading = null; }
   })();

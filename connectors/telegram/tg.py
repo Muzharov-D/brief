@@ -1144,6 +1144,29 @@ def _main():
         sys.exit(__doc__)
 
 
+def session_lock(wait=300):
+    """Сессия Telegram одна на все процессы (sqlite): агент и окно, читающие чаты одновременно, падали с
+    «database is locked». Второй запрос ждёт, пока первый закончит. Замок снимается сам, когда процесс выходит."""
+    import time
+    DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+    f = open(DATA / "session.lock", "a+")
+    t0 = time.time()
+    while True:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return f
+        except OSError:
+            if time.time() - t0 > wait:
+                return None   # дольше не ждём: пробуем как есть, в худшем случае та же ошибка, что без замка
+            time.sleep(0.5)
+
+
 READ_ONLY = {"inbox", "sent", "saved", "voices", "channels", "find", "birthdays"}
 NEEDS_READING = READ_ONLY | {"links", "draft"}  # без входа в аккаунт и выбранных папок не работают
 
@@ -1154,6 +1177,7 @@ if __name__ == "__main__":
     if _cmd in NEEDS_READING and not reading_ready():  # чтение по желанию: агент пропускает раздел, а не падает
         print(json.dumps(NOT_CONNECTED, ensure_ascii=False))
         sys.exit(0)
+    _lock = session_lock() if _cmd in NEEDS_READING | {"folders", "check"} else None  # noqa: F841 держим до выхода
     _tries = 3 if _cmd in READ_ONLY else 1
     for _i in range(_tries):
         try:

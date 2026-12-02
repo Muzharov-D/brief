@@ -377,7 +377,8 @@ def run_connector(cap, rest, p, timeout):
 BUILTIN = {"people": "справочник людей", "commitments": "реестр обязательств", "approvals": "подтверждения владельца",
            "focus": "три главных дела на сегодня", "decisions": "решения из протоколов и договорённости без хозяина",
            "touch": "важные люди, с кем давно не было контакта", "meetings": "встречи без повестки или пользы на неделю",
-           "handover": "пакет передачи дел заместителю", "report": "черновик отчёта наверх за неделю"}
+           "handover": "пакет передачи дел заместителю", "report": "черновик отчёта наверх за неделю",
+           "asks": "просьбы к сроку во входящих и один и тот же вопрос от разных людей"}
 
 
 def board_sh(ui=False):
@@ -445,11 +446,15 @@ def touch_run(p):
 
 
 def docs_run(cap, rest, p):
-    """brief run meetings | handover <дней|ГГГГ-ММ-ДД> [кому] | report [дней]: то же, что кнопки окна."""
+    """brief run meetings | handover <дней|ГГГГ-ММ-ДД> [кому] | report [дней] | asks [fresh]: то же, что окно."""
     ui, _ = core_ui()
     sh = board_sh()
     if cap == "meetings":
         return 0, json.dumps({"meetings": ui.board(sh).get("meet_check") or []}, ensure_ascii=False, indent=1)
+    if cap == "asks":  # brief run asks [fresh]: найденное за последний час или новый поиск (несколько минут)
+        ui.last_board(sh)  # задачи нужны, чтобы не предлагать то, что уже стоит
+        r = ui.inbound(sh, "fresh" in rest, wait=True)
+        return 0, json.dumps({k: r[k] for k in ("at", "asks", "same", "errors")}, ensure_ascii=False, indent=1)
     if cap == "report":
         days = int(rest[0]) if rest and rest[0].isdigit() else 7
         return 0, json.dumps(ui.weekly_report(sh, days), ensure_ascii=False, indent=1)
@@ -482,7 +487,7 @@ def run_builtin(cap, rest, p, timeout):
             code, out = decisions_run(rest, p)
         elif cap == "touch":
             code, out = touch_run(p)
-        elif cap in ("meetings", "handover", "report"):
+        elif cap in ("meetings", "handover", "report", "asks"):
             code, out = docs_run(cap, rest, p)
         elif cap == "approvals":
             import governance  # noqa: E402
@@ -705,7 +710,7 @@ def agent_status(p=None):
                     break
         out.append({"id": name, "title": s["title"], "on": s["on"], "last": last.get(name), "next": nxt})
     day = ["morning-briefing", "meeting-prep", "meeting-card", "after-call", "bot-inbox", "evening-review", "weekly-review",
-           "weekly-report", "channels-digest"]
+           "weekly-report", "inbox-asks", "channels-digest"]
     return sorted(out, key=lambda a: (day.index(a["id"]) if a["id"] in day else len(day), a["title"]))  # в порядке дня
 
 
@@ -1186,11 +1191,54 @@ def weekly_report_agent(p, say, dry=False):
     return 0, f"отчёт за неделю: {r['path']}"
 
 
+def asks_agent(p, say, dry=False):
+    """inbox-asks: просьбы к сроку от знакомых людей сами встают в «Я должен» (задача и реестр), в бота короткий список.
+    Незнакомые отправители и одинаковые вопросы только сообщением: решает владелец в окне. Пробный прогон не ставит."""
+    import html as H
+    ui, _ = core_ui()
+    sh = board_sh()
+    ui.last_board(sh)
+    r = ui.inbound(sh, wait=True)
+    take = [a for a in r["asks"] if a["known"] and a["left"] >= -2]
+    f = STATE / "asks-agent.json"
+    try:
+        told = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        told = {}
+    new_same = [g for g in r["same"] if g["key"] not in told.get("same", {})]
+    added = take if dry else [a for a in take if not ui.ask_take(sh, a).get("error")]
+    if not added and not new_same:
+        return 0, "новых просьб к сроку и повторяющихся вопросов нет"
+    when = lambda a: f"{a['due'][8:10]}.{a['due'][5:7]}" + (f" {a['time']}" if a.get("time") else "")  # noqa: E731
+    lines = []
+    if added:
+        lines += ["<b>Просят к сроку</b>"] + [f"• {H.escape(a['who'])}: {H.escape(a['title'])} · до {when(a)}"
+                                             + (f" (письмо «{H.escape(a['subject'][:60])}»)" if a.get("subject") else " (Telegram)")
+                                             for a in added]
+        lines += ["Поставил в «Я должен», список «Из переписки»." if not dry else "Поставил бы в «Я должен»."]
+    if new_same:
+        lines += [""] * bool(lines) + ["<b>Спрашивают одно и то же</b>"] + [
+            f"• «{H.escape(g['about'][:120])}»: " + ", ".join(H.escape(n) for n in dict.fromkeys(q["who"] for q in g["asked"]))
+            for g in new_same] + ["Ответить всем или поручить: окно Огонька, «Входящие»."]
+    text = "\n".join(lines)
+    if dry:
+        return 0, text
+    told.setdefault("same", {}).update({g["key"]: datetime.now().date().isoformat() for g in new_same})
+    old = (datetime.now().date() - timedelta(days=30)).isoformat()
+    told["same"] = {k: v for k, v in told["same"].items() if v >= old}
+    f.write_text(json.dumps(told, ensure_ascii=False), encoding="utf-8")
+    code = notify(text, p, kind="")
+    say(f"в «Я должен»: {len(added)}, одинаковых вопросов: {len(new_same)}" + ("" if code == 0 else ", бот не ответил"))
+    return 0, f"просьб к сроку: {len(added)}, одинаковых вопросов: {len(new_same)}"
+
+
 def run_builtin_agent(kind, p, say, dry=False):
     """Агенты без модели. meeting-card: за 3-8 минут до встречи карточка в бота: кто, что обещали друг другу,
     последнее письмо или сообщение, открытый вопрос. Пробный прогон собирает карточку ближайшей встречи и не шлёт."""
     if kind == "weekly-report":
         return weekly_report_agent(p, say, dry)
+    if kind == "inbox-asks":
+        return asks_agent(p, say, dry)
     if kind != "meeting-card":
         return 1, f"нет такого встроенного агента: {kind}"
     ui, focus = core_ui()
