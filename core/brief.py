@@ -1805,6 +1805,64 @@ def cmd_schedule(args):
 CATCH_UP = 6 * 3600  # пропущенное, пока Mac спал, догоняем не дальше чем за 6 часов
 
 
+WAKE_SETTLE = 120  # после пробуждения Wi-Fi и VPN поднимаются минуту-две: раньше модель отвечает отказом по стране
+WAKE_MAX = 300  # дольше пяти минут после пробуждения не ждём: дальше сбой разберёт повтор агента
+
+
+def last_wake():
+    """Когда компьютер последний раз проснулся или включился (секунды эпохи); None, если узнать нельзя.
+    BRIEF_WAKE_AT задаёт это время вручную (тесты)."""
+    if os.environ.get("BRIEF_WAKE_AT"):
+        return float(os.environ["BRIEF_WAKE_AT"])
+    if PLATFORM != "mac":
+        return None
+    times = []
+    for key in ("kern.waketime", "kern.boottime"):
+        try:
+            out = subprocess.run(["sysctl", "-n", key], capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if (m := re.search(r"sec = (\d+)", out)) and int(m.group(1)) > 0:
+            times.append(int(m.group(1)))
+    return max(times) if times else None
+
+
+def model_host(rt):
+    """Куда стучится модель: по этому адресу проверяем, что связь после пробуждения поднялась."""
+    from urllib.parse import urlparse
+    k = (rt or {}).get("kind")
+    if k == "claude":
+        return "api.anthropic.com", 443
+    if k == "codex":
+        return "chatgpt.com", 443
+    u = urlparse((rt or {}).get("base_url") or "")
+    return (u.hostname, u.port or (443 if u.scheme == "https" else 80)) if u.hostname else None
+
+
+def reachable(addr, timeout=5):
+    import socket
+    try:
+        socket.create_connection(addr, timeout=timeout).close()
+        return True
+    except OSError:
+        return False
+
+
+def settle_after_wake(p, now=time.time, sleep=time.sleep):
+    """Агенты, которым пора, не стартуют в первую минуту после пробуждения: ждём WAKE_SETTLE секунд и связи
+    с сервером модели, но не дольше WAKE_MAX после пробуждения. Возвращает, сколько секунд ждали."""
+    woke = last_wake()
+    if not woke or now() - woke >= WAKE_MAX:
+        return 0
+    t0 = now()
+    if (rest := woke + WAKE_SETTLE - now()) > 0:
+        sleep(rest)
+    addr = model_host(p.get("runtime"))
+    while addr and now() < woke + WAKE_MAX and not reachable(addr):
+        sleep(10)
+    return round(now() - t0)
+
+
 def cmd_tick(_args):
     """Будит launchd: запустить агентов, которым пора с прошлого тика. Каждый агент в своём процессе:
     долгий утренний брифинг не задерживает ответы бота."""
@@ -1821,16 +1879,20 @@ def cmd_tick(_args):
     last = max(last, now - timedelta(seconds=CATCH_UP))
     minutes = [last + timedelta(minutes=i) for i in range(1, int((now - last).total_seconds() // 60) + 1)]
     st.write_text(json.dumps({"last": now.isoformat()}), encoding="utf-8")
-    started = []
+    due = []
     for name, f in agent_files(p).items():
         s = agent_settings(name, f, p)
         if s["on"] and s["schedule"] and any(schedule.due(s["schedule"], m) for m in minutes):
-            (workspace(p) / "Журнал").mkdir(parents=True, exist_ok=True)
-            log = open(workspace(p) / "Журнал" / "launchd.log", "a", encoding="utf-8")
-            spawn(brief_argv() + ["agent", name], log)
-            started.append(name)
-    if started:
-        print(f"[{now:%Y-%m-%d %H:%M}] запущены: {', '.join(started)}")
+            due.append(name)
+    if not due:
+        return
+    waited = settle_after_wake(p)  # tick.json уже записан: следующий tick не запустит тех же агентов второй раз
+    (workspace(p) / "Журнал").mkdir(parents=True, exist_ok=True)
+    for name in due:
+        log = open(workspace(p) / "Журнал" / "launchd.log", "a", encoding="utf-8")
+        spawn(brief_argv() + ["agent", name], log)
+    print(f"[{now:%Y-%m-%d %H:%M}] запущены: {', '.join(due)}" + (f" (ждали связь после пробуждения {waited} с)"
+                                                                   if waited else ""))
 
 
 REPO = "Muzharov-D/brief"  # открытый репозиторий: обновление без git и без входа в GitHub

@@ -81,7 +81,7 @@ class CoreTest(unittest.TestCase):
         self.srv = HTTPServer(("127.0.0.1", 0), Model)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         Model.seen = []
-        self.env = dict(os.environ, BRIEF_HOME=str(self.home))
+        self.env = dict(os.environ, BRIEF_HOME=str(self.home), BRIEF_WAKE_AT="1")  # давно проснулся: tick не ждёт
         self.env.pop("BRIEF_AGENT", None)
         self.brief("profile", "name", "Сергей")
         self.brief("profile", "workspace", str(self.ws))
@@ -549,6 +549,37 @@ print('Готово от Claude')
         runs = rec.read_text().splitlines()
         self.assertEqual(runs.count("agent тест"), 1)  # пропущенное догоняется один раз
         self.assertNotIn("agent редко", runs)
+
+    def test_tick_waits_after_wake(self):
+        """07.12: tick в 09:35, Mac проснулся в 09:33:44, VPN ещё не поднялся, брифинг упал. Теперь ждём."""
+        sys.path.insert(0, str(self.repo / "core"))
+        os.environ["BRIEF_HOME"] = str(self.home)
+        import importlib
+        import brief
+        importlib.reload(brief)
+        clock = [1000.0]
+        slept = []
+
+        def sleep(s):
+            slept.append(s)
+            clock[0] += s
+        ups = iter([False, False, True])
+        brief.reachable = lambda addr, timeout=5: next(ups)
+        try:
+            os.environ["BRIEF_WAKE_AT"] = str(1000.0 - 76)  # проснулся 76 секунд назад
+            waited = brief.settle_after_wake({"runtime": {"kind": "claude"}}, now=lambda: clock[0], sleep=sleep)
+            self.assertEqual(slept, [44, 10, 10])  # добрали до двух минут, потом ждали, пока откликнется сервер
+            self.assertEqual(waited, 64)
+            ups = iter([False] * 100)
+            clock[0] = 1000.0
+            waited = brief.settle_after_wake({"runtime": {"kind": "claude"}}, now=lambda: clock[0], sleep=sleep)
+            self.assertLessEqual(clock[0], 1000.0 - 76 + brief.WAKE_MAX + 10)  # не дольше пяти минут после пробуждения
+            os.environ["BRIEF_WAKE_AT"] = str(1000.0 - 3600)
+            self.assertEqual(brief.settle_after_wake({}, now=lambda: 1000.0, sleep=sleep), 0)  # давно проснулся
+            self.assertEqual(brief.model_host({"kind": "ollama", "base_url": "http://localhost:11434"}),
+                             ("localhost", 11434))
+        finally:
+            os.environ.pop("BRIEF_WAKE_AT", None)
 
     def test_codex_locked_to_brief_tools(self):
         fake = self.tmp / "codex"
