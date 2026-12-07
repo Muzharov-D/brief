@@ -1351,6 +1351,11 @@ def why_failed(text):
     low = t.lower()
     if OFFLINE.search(t):
         return "offline", ""
+    # Без VPN Claude и ChatGPT отвечают отказом по стране; в тексте бывают 403 и слово про вход, но входить заново
+    # не нужно, и модель нельзя вычёркивать из повтора: VPN часто поднимается через минуту после пробуждения
+    if re.search(r"supported.countries|supported regions|unsupported (?:country|region)|"
+                 r"not available in your (?:country|region)|unsupported_country", low):
+        return "region", ""
     if re.search(r"не найден", low):
         return "setup", ""
     if re.search(r"usage limit|rate.?limit|limit reached|hit your limit|quota|\b429\b|лимит", low):
@@ -1380,6 +1385,7 @@ def reasons(fails):
                 "auth": f"{who} просит войти заново: откройте Огонёк, шаг «Где думает помощник»",
                 "setup": f"{who} не найден на компьютере: откройте Огонёк, шаг «Где думает помощник»",
                 "down": f"{who} сейчас не отвечает",
+                "region": f"{who} недоступен без VPN: включите VPN",
                 "offline": "компьютер не выходит в интернет: проверьте Wi-Fi и VPN"}.get(kind, f"{who} вернул ошибку: {detail}")
         if text not in out:
             out.append(text)
@@ -1616,7 +1622,7 @@ def run_claude(prompt, ws, log, rt):
             "отдельной командой, без конвейеров и `&&`: другие команды запрещены. Файлы читай и пиши только "
             "внутри рабочей папки; временные файлы клади в .tmp.\n")
     area = claude_area(ws)  # настоящий путь: Claude сверяет правила по нему
-    allowed = [f"Bash(brief run *)", f"Read({area})", f"Write({area})", f"Edit({area})", "Glob", "Grep"]
+    allowed = [f"Bash(brief run *)", f"Read({area})", f"Edit({area})", "Glob", "Grep"]
     env = dict(os.environ, PATH=f"{HOME / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}")
     if PLATFORM == "windows":
         bash = git_bash()

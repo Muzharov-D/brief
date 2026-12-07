@@ -314,6 +314,10 @@ print(json.dumps([json.loads(r1.stdout), json.loads(r2.stdout)], ensure_ascii=Fa
         self.assertEqual(w("ERROR: Reconnecting... 5/5\nERROR: workspace routing discovery failed")[0], "offline")
         self.assertEqual(w("бот: нет связи с Telegram после 4 попыток: <urlopen error [Errno 8] nodename nor "
                            "servname provided, or not known>")[0], "offline")
+        # 07.12: Mac проснулся раньше VPN, Claude ответил отказом по стране; это не «войти заново»
+        self.assertEqual(w("API Error: 403 Request not allowed. Claude is only available in supported regions: "
+                           "https://anthropic.com/supported-countries")[0], "region")
+        self.assertIn("без VPN", brief.reasons([({"kind": "claude"}, ("region", ""))]))
         self.assertIn("не выходит в интернет", brief.reasons([({"kind": "claude"}, ("offline", "")),
                                                              ({"kind": "codex"}, ("offline", ""))]))
         self.assertIn("кончился лимит подписки Claude", brief.reasons([({"kind": "claude"}, ("limit", ""))]))
