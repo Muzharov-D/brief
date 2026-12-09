@@ -516,7 +516,7 @@ function related(t) {
   let meet = null;
   if (w) {
     const sur = w.split(" ").slice(-1)[0].toLowerCase().slice(0, 5), first = w.split(" ")[0].toLowerCase().slice(0, 4);
-    const ms = (B.meetings || []).filter(e => e.start >= B.now.slice(0, 10) && (e.people.concat([e.organizer, e.title]).join(" ").toLowerCase().includes(sur) || e.title.toLowerCase().includes(first)));
+    const ms = (B.meetings || []).filter(e => (e.end || e.start).slice(0, 16) >= B.now.slice(0, 16) && (e.people.concat([e.organizer, e.title]).join(" ").toLowerCase().includes(sur) || e.title.toLowerCase().includes(first)));
     meet = ms.sort((a, b) => a.start.localeCompare(b.start))[0] || null;
     open().filter(x => x.who === w && x.id !== t.id).sort(sortT).slice(0, 6).forEach(x => items.push({i: x.waiting ? "down" : "up", t: bare(x), m: x.due ? human(x.due) : "", id: x.id}));
     ms.slice(meet ? 1 : 0, 3).forEach(e => items.push({i: "cal", t: e.title, m: human(e.start.slice(0, 10)) + " " + hm(e.start)}));
